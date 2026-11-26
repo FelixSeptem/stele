@@ -106,7 +106,7 @@ func MigrateRiverDatabase(ctx context.Context, dsn, policy string) error {
 			return fmt.Errorf("inspect River migration schema: %w", err)
 		}
 		if !exists {
-			return fmt.Errorf("River schema is not migrated")
+			return fmt.Errorf("river schema is not migrated")
 		}
 	}
 
@@ -126,11 +126,11 @@ func MigrateRiverDatabase(ctx context.Context, dsn, policy string) error {
 	}
 	all := migrator.AllVersions()
 	if len(current) != len(all) {
-		return fmt.Errorf("River schema has %d migration versions, want %d", len(current), len(all))
+		return fmt.Errorf("river schema has %d migration versions, want %d", len(current), len(all))
 	}
 	for i := range all {
 		if current[i].Version != all[i].Version {
-			return fmt.Errorf("River schema migration version mismatch at index %d", i)
+			return fmt.Errorf("river schema migration version mismatch at index %d", i)
 		}
 	}
 	return nil

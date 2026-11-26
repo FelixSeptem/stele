@@ -13,6 +13,9 @@
 - `internal/provider`：运行时绑定、Provider 能力、受治理适配器，以及同步游标契约。
 
 API 在访问存储层之前解析身份与精确作用域。它不应为某个适配器再实现一套持久化或授权。
+`internal/app` 先注册全部原生方法路由，最后再注册 MCP 适配器，并用 mux 探测拒绝会遮蔽
+原生路由的配置路径（失败关闭，仅记录有界日志）。可选的请求准入中间件按 API key 摘要或
+远端主机维护每个副本的内存令牌桶，密钥端点之外的健康与指标路径豁免。
 `GET /v1/admin/assurance/ingestion-freshness` 使用已认证的精确作用域上下文与不透明事件
 fixture 引用；PostgreSQL 关联治理、规范记忆与成功的 Provider 读取观测。只保留脱敏报告，
 fixture 身份由作用域内唯一键保护。

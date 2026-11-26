@@ -305,3 +305,46 @@ func TestListDisclosableMemoriesFiltersLifecycleVersionSourceAndPath(t *testing.
 		t.Fatalf("ListDisclosableMemories() = %+v, want only the disclosable active versioned memory", items)
 	}
 }
+
+type disclosableStubQueryStore struct {
+	*stubQueryStore
+	disclosable       []CanonicalMemory
+	gotDisclosable    ListMemoriesInput
+	disclosableCalled bool
+}
+
+func (s *disclosableStubQueryStore) ListDisclosableCanonicalMemories(ctx context.Context, input ListMemoriesInput) ([]CanonicalMemory, error) {
+	s.disclosableCalled = true
+	s.gotDisclosable = input
+	return s.disclosable, s.err
+}
+
+func TestListDisclosableMemoriesDelegatesToStoreListing(t *testing.T) {
+	scope := Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"}
+	low := CanonicalMemory{
+		ID: "mem_low", Scope: scope, MemoryPath: "agents/research", Class: MemoryClassEpisodic,
+		State: MemoryStateActive, Content: "visible", SourceVersion: 3,
+		SourceMetadata: SourceMetadata{Version: SourceMetadataVersion, Trust: SourceTrustAttestedData, Classification: SourceClassificationLow},
+	}
+	restricted := low
+	restricted.ID = "mem_restricted"
+	restricted.SourceMetadata.Classification = SourceClassificationRestricted
+
+	store := &disclosableStubQueryStore{
+		stubQueryStore: &stubQueryStore{list: []CanonicalMemory{restricted}},
+		disclosable:    []CanonicalMemory{low, restricted},
+	}
+	items, err := NewQueryService(store).ListDisclosableMemories(context.Background(), ListMemoriesInput{Scope: scope, PathPrefix: "agents/research", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !store.disclosableCalled {
+		t.Fatal("ListDisclosableMemories() did not use the disclosure-aware store listing")
+	}
+	if store.gotDisclosable.Limit != 10 || store.gotDisclosable.PathPrefix != "agents/research" {
+		t.Fatalf("store input = %+v, want original selectors", store.gotDisclosable)
+	}
+	if len(items) != 1 || items[0].ID != "mem_low" {
+		t.Fatalf("ListDisclosableMemories() = %+v, want only the disclosable row after re-filtering", items)
+	}
+}

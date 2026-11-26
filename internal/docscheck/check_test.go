@@ -69,16 +69,16 @@ func completeDocumentationFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	contents := map[string]string{
-		"README.md": "# Stele\n## Documentation\n[portal](docs/README.md)\n## Choose an integration boundary\n",
-		"docs/README.md": "# Docs\n## Understand Stele\n## Run Stele\n## Integrate Stele\n## Extend and maintain Stele\nOpenAPI Provider MCP Self-hosting OpenSpec authoritative\n",
-		"docs/getting-started.md": "**Role:** tutorial\nPostgreSQL is the only system of record\n## Choose your next integration path\n[self-hosting](self-hosting.md)\n",
-		"docs/architecture.md": "## Authorization and disclosure flow\n## Event-to-memory lifecycle\n## Choosing an integration boundary\nPostgreSQL is the only system of record\n",
-		"docs/components.md": "components\n",
-		"docs/best-practices.md": "practices\n",
-		"docs/self-hosting.md": "**Role:** operations reference\n[Getting started](getting-started.md)\n",
+		"README.md":                             "# Stele\n## Documentation\n[portal](docs/README.md)\n## Choose an integration boundary\n",
+		"docs/README.md":                        "# Docs\n## Understand Stele\n## Run Stele\n## Integrate Stele\n## Extend and maintain Stele\nOpenAPI Provider MCP Self-hosting OpenSpec authoritative\n",
+		"docs/getting-started.md":               "**Role:** tutorial\nPostgreSQL is the only system of record\n## Choose your next integration path\n[self-hosting](self-hosting.md)\n",
+		"docs/architecture.md":                  "## Authorization and disclosure flow\n## Event-to-memory lifecycle\n## Choosing an integration boundary\nPostgreSQL is the only system of record\n",
+		"docs/components.md":                    "components\n",
+		"docs/best-practices.md":                "practices\n",
+		"docs/self-hosting.md":                  "**Role:** operations reference\n[Getting started](getting-started.md)\n",
 		"docs/agent-runtime-memory-provider.md": "**Role:** reference\n[portal](README.md) does not authorize fallback\n",
-		"docs/integrations/mcp-agent-skill.md": "**Role:** reference\n[portal](../README.md)\ntenant project namespace idempotency who_am_i memory_remember memory_forget_preview memory_forget_apply\nwho_am_i memory_search memory_context memory_browse memory_remember memory_forget memory_forget_preview memory_forget_apply\n",
-		"skills/stele-memory/SKILL.md": "tenant project namespace idempotency who_am_i memory_remember memory_forget_preview memory_forget_apply\nwho_am_i memory_search memory_context memory_browse memory_remember memory_forget memory_forget_preview memory_forget_apply\n",
+		"docs/integrations/mcp-agent-skill.md":  "**Role:** reference\n[portal](../README.md)\ntenant project namespace idempotency who_am_i memory_remember memory_forget_preview memory_forget_apply\nwho_am_i memory_search memory_context memory_browse memory_remember memory_forget memory_forget_preview memory_forget_apply\n",
+		"skills/stele-memory/SKILL.md":          "tenant project namespace idempotency who_am_i memory_remember memory_forget_preview memory_forget_apply\nwho_am_i memory_search memory_context memory_browse memory_remember memory_forget memory_forget_preview memory_forget_apply\n",
 	}
 	for path, content := range contents {
 		full := filepath.Join(root, filepath.FromSlash(path))

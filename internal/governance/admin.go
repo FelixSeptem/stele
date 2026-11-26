@@ -181,9 +181,7 @@ func (i ListGovernanceRawEventsInput) Validate() error {
 	if i.Limit <= 0 {
 		return fmt.Errorf("limit must be greater than zero")
 	}
-	if !i.Now.IsZero() {
-		i.Now = i.Now.UTC()
-	} else {
+	if i.Now.IsZero() {
 		return fmt.Errorf("current time is required")
 	}
 	if strings.TrimSpace(i.Cursor) != "" {
@@ -316,7 +314,7 @@ type GovernanceRecoveryRecord struct {
 }
 
 type GovernanceRecoveryOutcome struct {
-	RawEvent GovernanceRawEvent     `json:"raw_event"`
+	RawEvent GovernanceRawEvent       `json:"raw_event"`
 	Recovery GovernanceRecoveryRecord `json:"recovery"`
 }
 

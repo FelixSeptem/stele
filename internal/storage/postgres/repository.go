@@ -1058,7 +1058,9 @@ SELECT
 	ingested_at,
 	valid_from,
 	valid_to,
-	validity_source
+	validity_source,
+	source_metadata,
+	(SELECT COALESCE(MAX(sv.version), 0) FROM memory_versions sv WHERE sv.memory_id = canonical_memories.id) AS source_version
 FROM canonical_memories
 WHERE id = $1
 	AND tenant = $2
@@ -1068,7 +1070,7 @@ WHERE id = $1
 `
 
 	var canonical memory.CanonicalMemory
-	if err := scanCanonicalMemory(r.db.QueryRow(ctx, query, memoryID, scope.Tenant, scope.Project, scope.Namespace, includeHidden), &canonical); err != nil {
+	if err := scanCanonicalMemory(sourceSnapshotRow{r.db.QueryRow(ctx, query, memoryID, scope.Tenant, scope.Project, scope.Namespace, includeHidden)}, &canonical); err != nil {
 		return memory.CanonicalMemory{}, fmt.Errorf("read canonical memory: %w", err)
 	}
 	return canonical, nil
@@ -1156,7 +1158,8 @@ SELECT
 	ingested_at,
 	valid_from,
 	valid_to,
-	validity_source
+	validity_source,
+	source_metadata
 FROM memory_versions
 WHERE memory_id = $1
 ORDER BY version DESC
@@ -1197,7 +1200,7 @@ ORDER BY version DESC
 			&version.TemporalValidity.ValidFrom,
 			&version.TemporalValidity.ValidTo,
 			&version.TemporalValidity.ValiditySource,
-		}); err != nil {
+		}, &version.SourceMetadata); err != nil {
 			return memory.MemoryHistory{}, fmt.Errorf("scan memory version: %w", err)
 		}
 
@@ -1608,7 +1611,9 @@ SELECT
 	ingested_at,
 	valid_from,
 	valid_to,
-	validity_source
+	validity_source,
+	source_metadata,
+	(SELECT COALESCE(MAX(sv.version), 0) FROM memory_versions sv WHERE sv.memory_id = canonical_memories.id) AS source_version
 FROM canonical_memories
 WHERE tenant = $1
 	AND project = $2
@@ -1620,23 +1625,7 @@ LIMIT 1
 `
 
 	var canonical memory.CanonicalMemory
-	err := scanWithOptionalMemoryPath(r.db.QueryRow(ctx, query, scope.Tenant, scope.Project, scope.Namespace, class, memory.MemoryStateActive), &canonical.MemoryPath, []any{
-		&canonical.ID,
-		&canonical.Scope.Tenant,
-		&canonical.Scope.Project,
-		&canonical.Scope.Namespace,
-		&canonical.MemoryPath,
-		&canonical.Class,
-		&canonical.State,
-		&canonical.Content,
-		&canonical.CreatedAt,
-		&canonical.ModifiedAt,
-		&canonical.TemporalValidity.TemporalFactID,
-		&canonical.TemporalValidity.IngestedAt,
-		&canonical.TemporalValidity.ValidFrom,
-		&canonical.TemporalValidity.ValidTo,
-		&canonical.TemporalValidity.ValiditySource,
-	}, []any{&canonical.ID, &canonical.Scope.Tenant, &canonical.Scope.Project, &canonical.Scope.Namespace, &canonical.Class, &canonical.State, &canonical.Content, &canonical.CreatedAt, &canonical.ModifiedAt, &canonical.TemporalValidity.TemporalFactID, &canonical.TemporalValidity.IngestedAt, &canonical.TemporalValidity.ValidFrom, &canonical.TemporalValidity.ValidTo, &canonical.TemporalValidity.ValiditySource})
+	err := scanCanonicalMemory(sourceSnapshotRow{r.db.QueryRow(ctx, query, scope.Tenant, scope.Project, scope.Namespace, class, memory.MemoryStateActive)}, &canonical)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return memory.CanonicalMemory{}, false, nil
@@ -2119,7 +2108,9 @@ SELECT
 	ingested_at,
 	valid_from,
 	valid_to,
-	validity_source
+	validity_source,
+	source_metadata,
+	(SELECT COALESCE(MAX(sv.version), 0) FROM memory_versions sv WHERE sv.memory_id = canonical_memories.id) AS source_version
 FROM canonical_memories
 WHERE tenant = $1
 	AND project = $2
@@ -5083,10 +5074,6 @@ INSERT INTO deletion_markers (
 	return nil
 }
 
-func writeManualMemoryVersion(ctx context.Context, tx pgx.Tx, versionID string, memoryID string, versionNumber int64, state memory.MemoryState, content string, createdAt time.Time, modifiedBy string) (memory.MemoryVersion, error) {
-	return writeManualMemoryVersionWithPath(ctx, tx, versionID, memoryID, memory.MemoryPathRoot, versionNumber, state, content, createdAt, modifiedBy, memory.TemporalValidity{})
-}
-
 func writeManualMemoryVersionWithValidity(ctx context.Context, tx pgx.Tx, versionID string, memoryID string, versionNumber int64, state memory.MemoryState, content string, createdAt time.Time, modifiedBy string, validity memory.TemporalValidity) (memory.MemoryVersion, error) {
 	const query = `INSERT INTO memory_versions (id,memory_id,version,state,content,created_at,modified_by,temporal_fact_id,ingested_at,valid_from,valid_to,validity_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,memory_id,version,state,content,created_at,modified_by,temporal_fact_id,ingested_at,valid_from,valid_to,validity_source`
 	var version memory.MemoryVersion
@@ -5659,12 +5646,10 @@ func scanWithOptionalMemoryPath(scanner interface{ Scan(...any) error }, path *s
 		}
 	}
 	if _, ok := scanner.(sourceSnapshotRow); ok {
-		for _, destination := range source {
-			if _, labelled := destination.(*memory.SourceMetadata); labelled {
-				withPath = append(withPath, destination)
-				withoutPath = append(withoutPath, destination)
-			}
-		}
+		// QueryRow projections must supply every source destination explicitly;
+		// the statement was built with the matching source columns.
+		withPath = append(withPath, source...)
+		withoutPath = append(withoutPath, source...)
 	}
 	if rows, ok := scanner.(pgx.Rows); ok {
 		for _, column := range rows.FieldDescriptions() {
@@ -5741,7 +5726,7 @@ func scanCandidate(scanner candidateScanner) (governance.CandidateMemory, error)
 }
 
 func scanCanonicalMemory(scanner interface{ Scan(...any) error }, canonical *memory.CanonicalMemory) error {
-	return scanWithOptionalMemoryPath(scanner, &canonical.MemoryPath, []any{&canonical.ID, &canonical.Scope.Tenant, &canonical.Scope.Project, &canonical.Scope.Namespace, &canonical.MemoryPath, &canonical.Class, &canonical.State, &canonical.Content, &canonical.CreatedAt, &canonical.ModifiedAt, &canonical.TemporalValidity.TemporalFactID, &canonical.TemporalValidity.IngestedAt, &canonical.TemporalValidity.ValidFrom, &canonical.TemporalValidity.ValidTo, &canonical.TemporalValidity.ValiditySource}, []any{&canonical.ID, &canonical.Scope.Tenant, &canonical.Scope.Project, &canonical.Scope.Namespace, &canonical.Class, &canonical.State, &canonical.Content, &canonical.CreatedAt, &canonical.ModifiedAt, &canonical.TemporalValidity.TemporalFactID, &canonical.TemporalValidity.IngestedAt, &canonical.TemporalValidity.ValidFrom, &canonical.TemporalValidity.ValidTo, &canonical.TemporalValidity.ValiditySource})
+	return scanWithOptionalMemoryPath(scanner, &canonical.MemoryPath, []any{&canonical.ID, &canonical.Scope.Tenant, &canonical.Scope.Project, &canonical.Scope.Namespace, &canonical.MemoryPath, &canonical.Class, &canonical.State, &canonical.Content, &canonical.CreatedAt, &canonical.ModifiedAt, &canonical.TemporalValidity.TemporalFactID, &canonical.TemporalValidity.IngestedAt, &canonical.TemporalValidity.ValidFrom, &canonical.TemporalValidity.ValidTo, &canonical.TemporalValidity.ValiditySource}, []any{&canonical.ID, &canonical.Scope.Tenant, &canonical.Scope.Project, &canonical.Scope.Namespace, &canonical.Class, &canonical.State, &canonical.Content, &canonical.CreatedAt, &canonical.ModifiedAt, &canonical.TemporalValidity.TemporalFactID, &canonical.TemporalValidity.IngestedAt, &canonical.TemporalValidity.ValidFrom, &canonical.TemporalValidity.ValidTo, &canonical.TemporalValidity.ValiditySource}, &canonical.SourceMetadata, &canonical.SourceVersion)
 }
 
 func scanGovernanceRawEvent(scanner governanceRawEventScanner, now time.Time) (governance.GovernanceRawEvent, governance.RawEventGovernanceSnapshot, error) {

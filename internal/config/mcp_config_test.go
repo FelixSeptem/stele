@@ -53,6 +53,9 @@ func TestLoadFromEnvRejectsUnsafeMCPConfiguration(t *testing.T) {
 	}{
 		{name: "enabled without api", key: "STELE_MCP_ENABLED", value: "true"},
 		{name: "empty path", key: "STELE_MCP_PATH", value: ""},
+		{name: "root path", key: "STELE_MCP_PATH", value: "/"},
+		{name: "trailing slash", key: "STELE_MCP_PATH", value: "/mcp/"},
+		{name: "control character", key: "STELE_MCP_PATH", value: "/mcp\tx"},
 		{name: "zero query", key: "STELE_MCP_MAX_QUERY_BYTES", value: "0"},
 		{name: "oversized payload", key: "STELE_MCP_MAX_PAYLOAD_BYTES", value: "1048577"},
 		{name: "zero results", key: "STELE_MCP_MAX_RESULTS", value: "0"},

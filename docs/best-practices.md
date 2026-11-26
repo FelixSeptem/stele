@@ -114,6 +114,10 @@ MCP/原生检索、推断隐藏变更、缓存先前的正文，或在本地重�
 - 在精确作用域冒烟与一致性检查通过之前，保持 MCP 与 Provider 适配器禁用。
 - 为集成证据使用明确的、自有 PostgreSQL + pgvector 数据库。
 - 监控 `/health`、`/ready`、worker 租约、scheduler 积压、保留策略与迁移状态。
+- 每个副本的容器探针应指向 `/health`（无需认证、不检查数据库）；`/ready` 用于运维级
+  就绪判断。若自定义监听端口，同时设置 `STELE_HEALTHCHECK_URL`。
+- 面向互联网部署时按副本启用 `STELE_HTTP_RATE_LIMIT_RPS`/`_BURST`，并让外部网关承担
+  跨副本配额、凭据轮换与审计；健康与指标端点保持豁免。
 - 在依赖某个部署之前，备份 PostgreSQL 并演练恢复验证。
 
 详细的配置与恢复流程见[自托管](self-hosting.md)，架构与组件职责见

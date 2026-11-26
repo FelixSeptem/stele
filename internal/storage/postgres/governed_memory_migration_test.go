@@ -35,7 +35,9 @@ func TestGovernedMemoryMigrationDefinesScopeAndReplayGuards(t *testing.T) {
 
 func TestGovernedMemoryIntentTransitionMigrationIsAppendOnlyAndBounded(t *testing.T) {
 	contents, err := migrationFS.ReadFile("migrations/0028_governed_memory_intent_transitions.up.sql")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	sql := string(contents)
 	for _, fragment := range []string{
 		"CREATE TABLE IF NOT EXISTS memory_intent_transitions",
@@ -46,7 +48,9 @@ func TestGovernedMemoryIntentTransitionMigrationIsAppendOnlyAndBounded(t *testin
 		"UNIQUE (intent_id, sequence)",
 		"replayed",
 	} {
-		if !strings.Contains(sql, fragment) { t.Errorf("transition migration missing %q", fragment) }
+		if !strings.Contains(sql, fragment) {
+			t.Errorf("transition migration missing %q", fragment)
+		}
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 func TestCandidateMemoryValidate(t *testing.T) {
 	now := time.Date(2026, 5, 31, 16, 0, 0, 0, time.UTC)
 	candidate := CandidateMemory{
-		ID:             "cand_123",
+		ID:               "cand_123",
 		SourceRawEventID: "evt_123",
 		Scope: memory.Scope{
 			Tenant:    "tenant-a",

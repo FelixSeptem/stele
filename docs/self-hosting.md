@@ -51,6 +51,8 @@ PostgreSQL 数据卷挂载在 `/var/lib/postgresql`，因此同一份配置也�
 - `STELE_DATABASE_MIGRATION_POLICY`：`auto`（默认）、`validate` 或 `off`，用于外部管理的前向迁移
 - `STELE_HTTP_MAX_REQUEST_BODY_BYTES`、`STELE_HTTP_MAX_HEADER_BYTES`：有界的请求限制
 - `STELE_HTTP_READ_HEADER_TIMEOUT`、`STELE_HTTP_READ_TIMEOUT`、`STELE_HTTP_WRITE_TIMEOUT`、`STELE_HTTP_IDLE_TIMEOUT`、`STELE_HTTP_SHUTDOWN_TIMEOUT`：有界的 HTTP 与排空超时
+- `STELE_HTTP_RATE_LIMIT_RPS`、`STELE_HTTP_RATE_LIMIT_BURST`：可选的按副本请求准入；两者必须同时为正值，留空或 `0` 保持禁用
+- `STELE_MCP_PATH`：MCP 挂载路径，必须是唯一的字面绝对路径。`/`、尾斜杠、通配符段、重复斜杠、控制字符或空白会在启动时被拒绝；与原生方法路由冲突的路径会拒绝注册并记录有界日志，而不是遮蔽原生路由
 - `STELE_AUTH_DEFAULT_TENANT`：scheduler 默认租户作用域
 - `STELE_AUTH_DEFAULT_PROJECT`：scheduler 默认项目作用域
 - `STELE_AUTH_DEFAULT_NAMESPACE`：scheduler 默认命名空间作用域
@@ -609,6 +611,23 @@ docker compose down -v
 docker build -t stele:local .
 ```
 
+构建参数均为可选：`TARGETOS` 与 `TARGETARCH` 选择目标平台（默认 `linux/amd64`），
+`STELE_VERSION`、`STELE_COMMIT`、`STELE_BUILD_TIMESTAMP` 通过 `-ldflags` 注入运行时的
+`/version` 响应（默认 `dev`/`unknown`/`unknown`），并写入 OCI 镜像标签：
+
+```bash
+docker build \
+  --build-arg STELE_VERSION=1.4.0 \
+  --build-arg STELE_COMMIT="$(git rev-parse HEAD)" \
+  --build-arg STELE_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -t stele:1.4.0 .
+```
+
+镜像自带 `HEALTHCHECK`，默认探测 `http://127.0.0.1:8080/health`；该端点不需要认证，
+也不检查数据库就绪，因此适合容器层活体检查。`/ready` 仍然是运维级就绪信号。若自定义了
+`STELE_HTTP_ADDR` 端口或希望在容器内使用其他地址，设置 `STELE_HEALTHCHECK_URL`。
+随附的 Compose 配置为 `worker` 与 `scheduler` 禁用了该探针，因为它们不监听 HTTP 端口。
+
 使用相同的 bootstrap-admin 配置手动运行 API 模式：
 
 ```bash
@@ -622,6 +641,20 @@ docker run --rm -p 8080:8080 \
   -e STELE_AUTH_DEFAULT_NAMESPACE=namespace-a \
   stele:local
 ```
+
+## 可选请求准入控制
+
+默认没有限流。面向互联网部署时，可同时设置以下两个变量启用按副本的内存令牌桶：
+
+```bash
+STELE_HTTP_RATE_LIMIT_RPS=20
+STELE_HTTP_RATE_LIMIT_BURST=40
+```
+
+- 客户端键优先使用 `X-API-Key` 的 SHA-256 前缀；没有凭据时回退到远端主机地址。原始凭据不会被保存或记录。
+- 超过配额时，服务在解析请求体之前返回 `429`、`Retry-After: 1` 与有界 JSON 错误 `{"error":"rate_limited"}`。
+- `/health`、`/livez`、`/ready`、`/readyz` 与 `/metrics` 始终豁免，避免影响编排探针与指标抓取。
+- 限流器只存在于单个副本内存中，空闲客户端会按 TTL 清理，总数有上限。多副本部署的全局配额仍需外部网关或代理承担。
 
 ## 冒烟检查
 

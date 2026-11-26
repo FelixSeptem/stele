@@ -4,11 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 )
+
+// ErrContextProjectionInvalidRequest marks rebuild inputs the caller can
+// correct. The sentinel lets HTTP boundaries return a bounded classification
+// without echoing validation or storage text.
+var ErrContextProjectionInvalidRequest = errors.New("context projection request is invalid")
+
+// ErrContextProjectionUnavailable marks projection rebuilds that cannot start
+// because a required dependency is missing or failing.
+var ErrContextProjectionUnavailable = errors.New("context projection dependency unavailable")
 
 type ContextProjectionCandidate struct {
 	Source     ContextProjectionSource
@@ -72,13 +82,13 @@ func NewContextProjectionMaintenanceService(store ContextProjectionRebuildStore)
 
 func RebuildContextProjectionFromStore(ctx context.Context, request ContextProjectionRebuildRequest, store ContextProjectionRebuildStore) (ContextProjection, error) {
 	if store == nil {
-		return ContextProjection{}, fmt.Errorf("projection rebuild store is not configured")
+		return ContextProjection{}, fmt.Errorf("%w: projection rebuild store is not configured", ErrContextProjectionUnavailable)
 	}
 	if err := request.Scope.Validate(); err != nil {
-		return ContextProjection{}, err
+		return ContextProjection{}, fmt.Errorf("%w: %s", ErrContextProjectionInvalidRequest, err)
 	}
 	if request.Limit <= 0 {
-		return ContextProjection{}, fmt.Errorf("projection rebuild limit must be greater than zero")
+		return ContextProjection{}, fmt.Errorf("%w: limit must be greater than zero", ErrContextProjectionInvalidRequest)
 	}
 	latest, err := readLatestProjectionForMaintenance(ctx, store, request.Scope, request.Kind)
 	version := int64(1)
@@ -87,7 +97,7 @@ func RebuildContextProjectionFromStore(ctx context.Context, request ContextProje
 	}
 	sources, err := store.ListContextProjectionCandidates(ctx, request.Scope, request.Kind, request.Limit)
 	if err != nil {
-		return ContextProjection{}, fmt.Errorf("list projection source candidates: %w", err)
+		return ContextProjection{}, fmt.Errorf("%w: list projection source candidates", ErrContextProjectionUnavailable)
 	}
 	return RebuildContextProjection(ctx, MaterializeContextProjectionInput{
 		Scope: request.Scope, Kind: request.Kind, Version: version, SchemaVersion: request.SchemaVersion,
@@ -97,7 +107,7 @@ func RebuildContextProjectionFromStore(ctx context.Context, request ContextProje
 
 func RebuildContextProjection(ctx context.Context, input MaterializeContextProjectionInput, store ContextProjectionRebuilder) (ContextProjection, error) {
 	if store == nil {
-		return ContextProjection{}, fmt.Errorf("projection rebuild store is not configured")
+		return ContextProjection{}, fmt.Errorf("%w: projection rebuild store is not configured", ErrContextProjectionUnavailable)
 	}
 	latest, err := readLatestProjectionForMaintenance(ctx, store, input.Scope, input.Kind)
 	if err == nil && latest.Version >= input.Version {
@@ -126,19 +136,19 @@ func readLatestProjectionForMaintenance(ctx context.Context, store ContextProjec
 func MaterializeContextProjection(ctx context.Context, input MaterializeContextProjectionInput) (ContextProjection, error) {
 	started := time.Now()
 	if err := input.Scope.Validate(); err != nil {
-		return ContextProjection{}, err
+		return ContextProjection{}, fmt.Errorf("%w: %s", ErrContextProjectionInvalidRequest, err)
 	}
 	if !input.Kind.Valid() {
-		return ContextProjection{}, fmt.Errorf("invalid projection kind %q", input.Kind)
+		return ContextProjection{}, fmt.Errorf("%w: invalid projection kind", ErrContextProjectionInvalidRequest)
 	}
 	if input.Version <= 0 {
-		return ContextProjection{}, fmt.Errorf("projection version must be greater than zero")
+		return ContextProjection{}, fmt.Errorf("%w: version must be greater than zero", ErrContextProjectionInvalidRequest)
 	}
 	if strings.TrimSpace(input.SchemaVersion) == "" || strings.TrimSpace(input.RendererVersion) == "" {
-		return ContextProjection{}, fmt.Errorf("schema and renderer versions are required")
+		return ContextProjection{}, fmt.Errorf("%w: schema and renderer versions are required", ErrContextProjectionInvalidRequest)
 	}
 	if err := input.Policy.Validate(); err != nil {
-		return ContextProjection{}, err
+		return ContextProjection{}, fmt.Errorf("%w: %s", ErrContextProjectionInvalidRequest, err)
 	}
 	watermark := ContextProjectionWatermark{}
 	items := make([]ContextProjectionItem, 0, len(input.Sources))

@@ -57,6 +57,11 @@ curl http://localhost:8080/ready
 `/ready` 只确认基线依赖就绪。在全新数据库上，请使用 `.env.local` 中的 bootstrap-admin 密钥
 创建持久化管理员与精确作用域的运行时主体，然后再调用受保护的记忆 API。
 
+镜像构建可注入版本、提交与时间戳，并通过 `HEALTHCHECK` 探测 `/health`；构建参数与探针
+覆盖方式见[自托管](docs/self-hosting.md)。面向互联网部署时，可用
+`STELE_HTTP_RATE_LIMIT_RPS` 与 `STELE_HTTP_RATE_LIMIT_BURST` 启用按副本请求准入，
+超限请求返回 `429` 与 `Retry-After`，健康与指标端点始终豁免。
+
 完整的 bootstrap、迁移、嵌入、备份、恢复与冒烟说明见[自托管](docs/self-hosting.md)。
 
 ## 文档

@@ -10,6 +10,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -147,6 +148,8 @@ type HTTPRuntimeLimits struct {
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
 	IdleTimeout         time.Duration
+	RateLimitRPS        float64
+	RateLimitBurst      int
 }
 
 type requestIDContextKey struct{}
@@ -935,9 +938,6 @@ type contextAssembleRequest struct {
 
 func NewHTTPHandler(deps HTTPDependencies) http.Handler {
 	mux := http.NewServeMux()
-	if deps.MCP.Enabled && deps.MCPAdapter != nil {
-		mux.Handle(deps.MCP.Path, deps.MCPAdapter)
-	}
 	if deps.ProviderEnabled {
 		registerProviderRoutes(mux, deps)
 	}
@@ -1832,15 +1832,48 @@ func NewHTTPHandler(deps HTTPDependencies) http.Handler {
 	)
 	mux.Handle("POST /v1/admin/memories/{memory_action}", adminMemoryAction)
 
+	// Register MCP last so native method routes stay deterministic, and refuse
+	// the adapter entirely when the configured path would shadow one.
+	mcpActive := false
+	if deps.MCP.Enabled && deps.MCPAdapter != nil {
+		if mcpPathConflicts(mux, deps.MCP.Path) {
+			logger := deps.Logger
+			if logger == nil {
+				logger = log.Default()
+			}
+			logger.Printf("mode=api component=http event=mcp_route_conflict path=%s action=refused", deps.MCP.Path)
+		} else {
+			mux.Handle(deps.MCP.Path, deps.MCPAdapter)
+			mcpActive = true
+		}
+	}
+
 	handler := http.Handler(mux)
 	if deps.PrincipalAuthorizer != nil {
 		var observer telemetry.Observer
 		if candidate, ok := deps.Metrics.(telemetry.Observer); ok {
 			observer = candidate
 		}
-		handler = principalProtectedRoutes(handler, deps.PrincipalAuthorizer, observer, deps.MCP)
+		handler = principalProtectedRoutes(handler, deps.PrincipalAuthorizer, observer, deps.MCP, mcpActive)
 	}
+	handler = withRequestRateLimit(handler, deps.HTTP.RateLimitRPS, deps.HTTP.RateLimitBurst)
 	return requestMiddleware(limitRequestBody(handler, deps.HTTP.MaxRequestBodyBytes), deps.Logger)
+}
+
+// mcpPathConflicts reports whether any method route already claims the exact
+// configured MCP path. A matching pattern means registering the adapter would
+// shadow a native handler.
+func mcpPathConflicts(mux *http.ServeMux, path string) bool {
+	for _, method := range []string{
+		http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodHead, http.MethodOptions,
+	} {
+		probe := &http.Request{Method: method, URL: &url.URL{Path: path}}
+		if _, pattern := mux.Handler(probe); pattern != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func limitRequestBody(next http.Handler, maxBytes int64) http.Handler {
@@ -1855,13 +1888,13 @@ func limitRequestBody(next http.Handler, maxBytes int64) http.Handler {
 	})
 }
 
-func principalProtectedRoutes(next http.Handler, authorizer auth.PrincipalAuthorizer, observer telemetry.Observer, mcp config.MCPConfig) http.Handler {
+func principalProtectedRoutes(next http.Handler, authorizer auth.PrincipalAuthorizer, observer telemetry.Observer, mcp config.MCPConfig, mcpActive bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The MCP adapter authenticates its own credential and enforces current
 		// exact-scope disclosure per tool call, including when its path is under
 		// /v1. Do not require duplicate scope headers or gate a self-enforcing
 		// protocol endpoint.
-		if mcp.Enabled && r.URL.Path == mcp.Path {
+		if mcpActive && r.URL.Path == mcp.Path {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -1874,10 +1907,10 @@ func principalProtectedRoutes(next http.Handler, authorizer auth.PrincipalAuthor
 			requiredRole = auth.PrincipalRoleAdmin
 		}
 		if r.Method == http.MethodPost && (r.URL.Path == "/v1/provider/projections" || r.URL.Path == "/v1/provider/projections/history") {
-			auth.PrincipalMiddlewareWithErrorWriter(authorizer, requiredRole, observer, writeProjectionAccessError)(disclosureRouteGate(next, mcp)).ServeHTTP(w, r)
+			auth.PrincipalMiddlewareWithErrorWriter(authorizer, requiredRole, observer, writeProjectionAccessError)(disclosureRouteGate(next, mcp, mcpActive)).ServeHTTP(w, r)
 			return
 		}
-		auth.PrincipalMiddlewareWithObserver(authorizer, requiredRole, observer)(disclosureRouteGate(next, mcp)).ServeHTTP(w, r)
+		auth.PrincipalMiddlewareWithObserver(authorizer, requiredRole, observer)(disclosureRouteGate(next, mcp, mcpActive)).ServeHTTP(w, r)
 	})
 }
 

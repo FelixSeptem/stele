@@ -15,6 +15,13 @@ func SpecYAMLWithMCPPath(mcpPath string) string {
 info:
   title: Stele API
   version: 0.1.0
+  description: |
+    Authenticated APIs enforce tenant, project, and namespace boundaries from
+    the request headers. When the operator enables the per-replica admission
+    limiter (STELE_HTTP_RATE_LIMIT_RPS and STELE_HTTP_RATE_LIMIT_BURST),
+    excess requests receive 429 with a Retry-After header before the body is
+    processed. /health, /livez, /ready, /readyz, and /metrics are exempt, and
+    the limiter is not shared across replicas.
 paths:
   /openapi.yaml:
     get:
@@ -436,6 +443,8 @@ paths:
               schema: {type: integer, minimum: 1}
         '422':
           description: Admission rejected before an event was persisted
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /v1/memory-intents:
     post:
       operationId: createMemoryIntent
@@ -914,6 +923,8 @@ paths:
           description: Invalid request
         '401':
           description: Missing or invalid API key
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /v1/context/assemble:
     post:
       operationId: assembleContext
@@ -939,6 +950,8 @@ paths:
           description: Invalid request
         '401':
           description: Missing or invalid API key
+        '429':
+          $ref: '#/components/responses/RateLimited'
   /v1/memory-sessions:
     get:
       operationId: listMemorySessions
@@ -4385,6 +4398,17 @@ paths:
         '401': {description: Missing or invalid admin API key}
         '404': {description: Evidence link not found in scope}
 components:
+  responses:
+    RateLimited:
+      description: Opt-in per-replica admission control rejected the request before it was processed
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RateLimitError'
   parameters:
     PublicAPIKey:
       in: header
@@ -4506,6 +4530,12 @@ components:
       schema:
         type: string
   schemas:
+    RateLimitError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: {type: string, enum: [rate_limited]}
     ProviderOperationMetadata:
       type: object
       additionalProperties: false

@@ -3,7 +3,6 @@ package retrieval
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 
 	"github.com/FelixSeptem/stele/internal/memory"
@@ -154,7 +153,7 @@ func deduplicateDiversityCandidates(scope memory.Scope, candidates []DiversityCa
 	for i := range parents {
 		parents[i] = i
 	}
-	find := func(index int) int { return index }
+	var find func(index int) int
 	find = func(index int) int {
 		for parents[index] != index {
 			parents[index] = parents[parents[index]]
@@ -310,7 +309,7 @@ func buildDiversitySemanticPool(policy DiversityPolicy, candidates []DiversityCa
 	for index := range parents {
 		parents[index] = index
 	}
-	find := func(index int) int { return index }
+	var find func(index int) int
 	find = func(index int) int {
 		for parents[index] != index {
 			parents[index] = parents[parents[index]]
@@ -475,10 +474,6 @@ func diversityIdentityKeys(candidate DiversityCandidate) []string {
 		keys = append(keys, "parent:"+value)
 	}
 	return keys
-}
-
-func sortDiversityCandidates(candidates []DiversityCandidate) {
-	sort.SliceStable(candidates, func(i, j int) bool { return diversityCandidateLess(candidates[i], candidates[j]) })
 }
 
 func diversityCandidateLess(left, right DiversityCandidate) bool {

@@ -134,13 +134,13 @@ func (p ReservedInsightActivationPolicy) RolledBackCopy() ReservedInsightActivat
 type ActivationDisposition string
 
 const (
-	ActivationDispositionActivated     ActivationDisposition = "activated"
-	ActivationDispositionWouldActivate ActivationDisposition = "would_activate"
-	ActivationDispositionRejected      ActivationDisposition = "rejected"
-	ActivationDispositionQuarantined   ActivationDisposition = "quarantined"
-	ActivationDispositionTypeDisabled  ActivationDisposition = "type_disabled"
-	ActivationDispositionStale         ActivationDisposition = "stale"
-	ActivationDispositionDuplicate     ActivationDisposition = "duplicate"
+	ActivationDispositionActivated      ActivationDisposition = "activated"
+	ActivationDispositionWouldActivate  ActivationDisposition = "would_activate"
+	ActivationDispositionRejected       ActivationDisposition = "rejected"
+	ActivationDispositionQuarantined    ActivationDisposition = "quarantined"
+	ActivationDispositionTypeDisabled   ActivationDisposition = "type_disabled"
+	ActivationDispositionStale          ActivationDisposition = "stale"
+	ActivationDispositionDuplicate      ActivationDisposition = "duplicate"
 	ActivationDispositionReviewRequired ActivationDisposition = "review_required"
 )
 

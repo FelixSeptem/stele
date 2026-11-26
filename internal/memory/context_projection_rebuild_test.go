@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -83,6 +84,24 @@ func TestRebuildContextProjectionFromStoreLoadsAuthorizedCandidates(t *testing.T
 	}
 	if projection.Version != 2 || len(projection.Items) != 1 || projection.Items[0].Text != "owned canonical content" {
 		t.Fatalf("projection = %+v, want authorized source materialized as version 2", projection)
+	}
+}
+
+func TestRebuildContextProjectionFromStoreClassifiesFailures(t *testing.T) {
+	scope := Scope{Tenant: "t", Project: "p", Namespace: "n"}
+	valid := ContextProjectionRebuildRequest{
+		Scope: scope, Kind: ContextProjectionKindAlwaysVisible, Limit: 10,
+		SchemaVersion: "schema-v1", Policy: DefaultContextProjectionPolicy("policy-v1"), RendererVersion: "renderer-v1",
+	}
+
+	invalid := valid
+	invalid.Limit = 0
+	if _, err := RebuildContextProjectionFromStore(context.Background(), invalid, &projectionSourceStoreStub{}); !errors.Is(err, ErrContextProjectionInvalidRequest) {
+		t.Fatalf("invalid limit error = %v, want invalid-request sentinel", err)
+	}
+
+	if _, err := RebuildContextProjectionFromStore(context.Background(), valid, nil); !errors.Is(err, ErrContextProjectionUnavailable) {
+		t.Fatalf("missing store error = %v, want unavailable sentinel", err)
 	}
 }
 

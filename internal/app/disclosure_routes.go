@@ -11,11 +11,13 @@ import (
 
 // All registered public data routes are denied unless listed here. This keeps
 // future native/Provider additions closed until they implement PC2 projections.
-func disclosureRouteGate(next http.Handler, mcp config.MCPConfig) http.Handler {
+// mcpActive is false when the adapter was refused registration because its path
+// would shadow a native route, so that path is not exempted from disclosure.
+func disclosureRouteGate(next http.Handler, mcp config.MCPConfig, mcpActive bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.PrincipalFromContext(r.Context())
 		if ok && p.Role != auth.PrincipalRoleAdmin {
-			allowed := mcp.Enabled && r.URL.Path == mcp.Path
+			allowed := mcpActive && r.URL.Path == mcp.Path
 			allowed = allowed || (r.Method == "POST" && (r.URL.Path == "/v1/provider/runtime" || r.URL.Path == "/v1/provider/context" || r.URL.Path == "/v1/provider/retrieve" || r.URL.Path == "/v1/provider/turns" || r.URL.Path == "/v1/provider/events" || r.URL.Path == "/v1/provider/intents" || r.URL.Path == "/v1/provider/corrections" || r.URL.Path == "/v1/events"))
 			allowed = allowed || (r.Method == "POST" && (r.URL.Path == "/v1/provider/references" || r.URL.Path == "/v1/provider/references/status" || r.URL.Path == "/v1/provider/references/lookup"))
 			allowed = allowed || (r.Method == "POST" && (r.URL.Path == "/v1/provider/projections" || r.URL.Path == "/v1/provider/projections/history"))

@@ -155,16 +155,17 @@ func TestRepositoryReadCanonicalMemoryReturnsVisibleScopedRecord(t *testing.T) {
 
 	scope := memory.Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"}
 	now := time.Date(2026, 6, 7, 16, 0, 0, 0, time.UTC)
+	source := memory.SourceMetadata{Version: memory.SourceMetadataVersion, Trust: memory.SourceTrustAttestedData, Classification: memory.SourceClassificationLow}
 
 	mock.ExpectQuery("SELECT[\\s\\S]*FROM canonical_memories").
 		WithArgs("mem_123", scope.Tenant, scope.Project, scope.Namespace, false).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "tenant", "project", "namespace", "memory_path", "class", "state", "content", "created_at", "updated_at",
-			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source",
+			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source", "source_metadata", "source_version",
 		}).AddRow(
 			"mem_123", scope.Tenant, scope.Project, scope.Namespace, memory.MemoryPathRoot,
 			memory.MemoryClassProfile, memory.MemoryStateActive, "User prefers concise answers.", now.Add(-time.Hour), now,
-			"mem_123", now.Add(-time.Hour), now.Add(-time.Hour), nil, string(memory.TemporalValiditySourceLegacyCompatible),
+			"mem_123", now.Add(-time.Hour), now.Add(-time.Hour), nil, string(memory.TemporalValiditySourceLegacyCompatible), source, int64(2),
 		))
 
 	repo := NewRepository(mock)
@@ -184,6 +185,9 @@ func TestRepositoryReadCanonicalMemoryReturnsVisibleScopedRecord(t *testing.T) {
 	}
 	if got.TemporalValidity.ValidTo != nil {
 		t.Fatalf("ValidTo = %v, want an open-ended interval", got.TemporalValidity.ValidTo)
+	}
+	if got.SourceVersion != 2 || !got.SourceMetadata.Effective().Disclosable() {
+		t.Fatalf("SourceVersion = %d, SourceMetadata = %+v, want persisted disclosable snapshot", got.SourceVersion, got.SourceMetadata)
 	}
 }
 
@@ -1077,7 +1081,7 @@ func TestRepositoryReadMemoryHistoryReturnsCanonicalVersionsAndProvenance(t *tes
 		WithArgs("mem_hidden", scope.Tenant, scope.Project, scope.Namespace, true).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "tenant", "project", "namespace", "memory_path", "class", "state", "content", "created_at", "updated_at",
-			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source",
+			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source", "source_metadata", "source_version",
 		}).AddRow(
 			"mem_hidden",
 			scope.Tenant,
@@ -1094,13 +1098,15 @@ func TestRepositoryReadMemoryHistoryReturnsCanonicalVersionsAndProvenance(t *tes
 			now.Add(-time.Hour),
 			nil,
 			string(memory.TemporalValiditySourceLegacyCompatible),
+			memory.SourceMetadata{}.Effective(),
+			int64(2),
 		))
 
 	mock.ExpectQuery("SELECT[\\s\\S]*FROM memory_versions").
 		WithArgs("mem_hidden").
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "memory_id", "memory_path", "version", "state", "content", "created_at", "modified_by",
-			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source",
+			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source", "source_metadata",
 		}).AddRow(
 			"ver_2",
 			"mem_hidden",
@@ -1115,6 +1121,7 @@ func TestRepositoryReadMemoryHistoryReturnsCanonicalVersionsAndProvenance(t *tes
 			now,
 			nil,
 			string(memory.TemporalValiditySourceLegacyCompatible),
+			memory.SourceMetadata{}.Effective(),
 		))
 
 	mock.ExpectQuery("SELECT[\\s\\S]*FROM provenance_links").
@@ -1210,24 +1217,26 @@ func TestRepositoryReadMemoryHistoryOrdinaryReadOmitsPrivilegedTemporalData(t *t
 		WithArgs("mem_ordinary", scope.Tenant, scope.Project, scope.Namespace, false).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "tenant", "project", "namespace", "memory_path", "class", "state", "content", "created_at", "updated_at",
-			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source",
+			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source", "source_metadata", "source_version",
 		}).AddRow(
 			"mem_ordinary", scope.Tenant, scope.Project, scope.Namespace, memory.MemoryPathRoot,
 			memory.MemoryClassProfile, memory.MemoryStateActive, "Likes concise answers",
 			now.Add(-time.Hour), now,
 			"mem_ordinary", now.Add(-time.Hour), now.Add(-time.Hour), nil,
 			string(memory.TemporalValiditySourceExplicit),
+			memory.SourceMetadata{}.Effective(), int64(1),
 		))
 	mock.ExpectQuery("SELECT[\\s\\S]*FROM memory_versions").
 		WithArgs("mem_ordinary").
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "memory_id", "version", "state", "content", "created_at", "modified_by",
-			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source",
+			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source", "source_metadata",
 		}).AddRow(
 			"ver_1", "mem_ordinary", int64(1), memory.MemoryStateActive, "Likes concise answers",
 			now.Add(-time.Hour), "cand_1",
 			"mem_ordinary", now.Add(-time.Hour), now.Add(-time.Hour), nil,
 			string(memory.TemporalValiditySourceExplicit),
+			memory.SourceMetadata{}.Effective(),
 		))
 	mock.ExpectQuery("SELECT[\\s\\S]*FROM provenance_links").
 		WithArgs(scope.Tenant, scope.Project, scope.Namespace, "mem_ordinary").
@@ -1831,7 +1840,7 @@ func TestRepositoryGetLatestCanonicalByScopeAndClass(t *testing.T) {
 		WithArgs(scope.Tenant, scope.Project, scope.Namespace, memory.MemoryClassProfile, memory.MemoryStateActive).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "tenant", "project", "namespace", "memory_path", "class", "state", "content", "created_at", "updated_at",
-			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source",
+			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source", "source_metadata", "source_version",
 		}).AddRow(
 			"mem_123",
 			scope.Tenant,
@@ -1848,6 +1857,8 @@ func TestRepositoryGetLatestCanonicalByScopeAndClass(t *testing.T) {
 			now.Add(-time.Hour),
 			nil,
 			string(memory.TemporalValiditySourceLegacyCompatible),
+			memory.SourceMetadata{}.Effective(),
+			int64(1),
 		))
 
 	repo := NewRepository(mock)
@@ -2536,7 +2547,7 @@ func TestRepositoryListVisibleCanonicalMemoriesExcludesHiddenStatesByDefault(t *
 		WithArgs(scope.Tenant, scope.Project, scope.Namespace, false).
 		WillReturnRows(pgxmock.NewRows([]string{
 			"id", "tenant", "project", "namespace", "class", "state", "content", "created_at", "updated_at",
-			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source",
+			"temporal_fact_id", "ingested_at", "valid_from", "valid_to", "validity_source", "source_metadata", "source_version",
 		}).AddRow(
 			"mem_active",
 			scope.Tenant,
@@ -2552,6 +2563,8 @@ func TestRepositoryListVisibleCanonicalMemoriesExcludesHiddenStatesByDefault(t *
 			now.Add(-time.Hour),
 			nil,
 			string(memory.TemporalValiditySourceLegacyCompatible),
+			memory.SourceMetadata{}.Effective(),
+			int64(1),
 		))
 
 	repo := NewRepository(mock)

@@ -156,9 +156,9 @@ func TestRecordClaimedRawEventFailureInputValidate(t *testing.T) {
 			NextAttemptAt: failedAt.Add(30 * time.Second),
 		},
 		{
-			RawEventID:   "evt_123",
-			WorkerID:     "worker-a",
-			FailedAt:     failedAt,
+			RawEventID:    "evt_123",
+			WorkerID:      "worker-a",
+			FailedAt:      failedAt,
 			NextAttemptAt: failedAt.Add(30 * time.Second),
 		},
 		{
@@ -290,7 +290,7 @@ func TestListGovernanceRawEventsInputValidate(t *testing.T) {
 	attemptGTE := 2
 	attemptLTE := 5
 	cursor := GovernanceRawEventCursor{
-		CreatedAt: now.Add(-time.Minute),
+		CreatedAt:  now.Add(-time.Minute),
 		RawEventID: "evt_123",
 	}.Encode()
 
@@ -300,17 +300,17 @@ func TestListGovernanceRawEventsInputValidate(t *testing.T) {
 			Project:   "project-a",
 			Namespace: "namespace-a",
 		},
-		State:         GovernanceRawEventStateRetryWait,
-		EventType:     "conversation.message",
-		AttemptGTE:    &attemptGTE,
-		AttemptLTE:    &attemptLTE,
-		FailedFrom:    now.Add(-time.Hour),
-		FailedTo:      now,
+		State:           GovernanceRawEventStateRetryWait,
+		EventType:       "conversation.message",
+		AttemptGTE:      &attemptGTE,
+		AttemptLTE:      &attemptLTE,
+		FailedFrom:      now.Add(-time.Hour),
+		FailedTo:        now,
 		NextAttemptFrom: now,
 		NextAttemptTo:   now.Add(time.Hour),
-		Limit:         25,
-		Cursor:        cursor,
-		Now:           now,
+		Limit:           25,
+		Cursor:          cursor,
+		Now:             now,
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
@@ -359,9 +359,9 @@ func TestListGovernanceRawEventsInputValidate(t *testing.T) {
 			Now:             now,
 		},
 		{
-			Scope:  memory.Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"},
-			Limit:  0,
-			Now:    now,
+			Scope: memory.Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"},
+			Limit: 0,
+			Now:   now,
 		},
 		{
 			Scope:  memory.Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"},
@@ -399,12 +399,12 @@ func TestApplyGovernanceRecoveryInputValidate(t *testing.T) {
 	}
 
 	validReschedule := ApplyGovernanceRecoveryInput{
-		Scope:       scope,
-		RawEventID:  "evt_123",
-		Action:      GovernanceRecoveryActionReschedule,
-		Actor:       "operator-a",
-		Reason:      "wait for downstream fix",
-		AppliedAt:   now,
+		Scope:        scope,
+		RawEventID:   "evt_123",
+		Action:       GovernanceRecoveryActionReschedule,
+		Actor:        "operator-a",
+		Reason:       "wait for downstream fix",
+		AppliedAt:    now,
 		ScheduledFor: now.Add(15 * time.Minute),
 	}
 	if err := validReschedule.Validate(); err != nil {
@@ -424,11 +424,11 @@ func TestApplyGovernanceRecoveryInputValidate(t *testing.T) {
 
 	invalidCases := []ApplyGovernanceRecoveryInput{
 		{
-			Scope:      scope,
-			Action:     GovernanceRecoveryActionRetry,
-			Actor:      "operator-a",
-			Reason:     "retry now",
-			AppliedAt:  now,
+			Scope:     scope,
+			Action:    GovernanceRecoveryActionRetry,
+			Actor:     "operator-a",
+			Reason:    "retry now",
+			AppliedAt: now,
 		},
 		{
 			Scope:      scope,
@@ -459,20 +459,20 @@ func TestApplyGovernanceRecoveryInputValidate(t *testing.T) {
 			Reason:     "retry now",
 		},
 		{
-			Scope:       scope,
-			RawEventID:  "evt_123",
-			Action:      GovernanceRecoveryActionReschedule,
-			Actor:       "operator-a",
-			Reason:      "wait",
-			AppliedAt:   now,
+			Scope:      scope,
+			RawEventID: "evt_123",
+			Action:     GovernanceRecoveryActionReschedule,
+			Actor:      "operator-a",
+			Reason:     "wait",
+			AppliedAt:  now,
 		},
 		{
-			Scope:       scope,
-			RawEventID:  "evt_123",
-			Action:      GovernanceRecoveryActionRetry,
-			Actor:       "operator-a",
-			Reason:      "retry now",
-			AppliedAt:   now,
+			Scope:        scope,
+			RawEventID:   "evt_123",
+			Action:       GovernanceRecoveryActionRetry,
+			Actor:        "operator-a",
+			Reason:       "retry now",
+			AppliedAt:    now,
 			ScheduledFor: now.Add(time.Minute),
 		},
 	}
@@ -484,12 +484,12 @@ func TestApplyGovernanceRecoveryInputValidate(t *testing.T) {
 	}
 
 	rejected := ApplyGovernanceRecoveryInput{
-		Scope:       scope,
-		RawEventID:  "evt_123",
-		Action:      GovernanceRecoveryActionReschedule,
-		Actor:       "operator-a",
-		Reason:      "broken clock",
-		AppliedAt:   now,
+		Scope:        scope,
+		RawEventID:   "evt_123",
+		Action:       GovernanceRecoveryActionReschedule,
+		Actor:        "operator-a",
+		Reason:       "broken clock",
+		AppliedAt:    now,
 		ScheduledFor: now,
 	}
 	err := rejected.Validate()
@@ -530,12 +530,12 @@ func TestApplyGovernanceRecovery(t *testing.T) {
 
 	rescheduledAt := now.Add(30 * time.Minute)
 	rescheduled, err := ApplyGovernanceRecovery(RawEventGovernanceSnapshot{Attempt: 1}, ApplyGovernanceRecoveryInput{
-		Scope:       memory.Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"},
-		RawEventID:  "evt_reschedule",
-		Action:      GovernanceRecoveryActionReschedule,
-		Actor:       "operator-a",
-		Reason:      "wait for dependency",
-		AppliedAt:   now,
+		Scope:        memory.Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"},
+		RawEventID:   "evt_reschedule",
+		Action:       GovernanceRecoveryActionReschedule,
+		Actor:        "operator-a",
+		Reason:       "wait for dependency",
+		AppliedAt:    now,
 		ScheduledFor: rescheduledAt,
 	})
 	if err != nil {

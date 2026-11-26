@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/FelixSeptem/stele/internal/assurance"
 	"github.com/FelixSeptem/stele/internal/provider"
@@ -188,6 +189,8 @@ type HTTPConfig struct {
 	WriteTimeout        time.Duration
 	IdleTimeout         time.Duration
 	ShutdownTimeout     time.Duration
+	RateLimitRPS        float64
+	RateLimitBurst      int
 }
 
 type AuthConfig struct {
@@ -372,8 +375,28 @@ func LoadFromEnv() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	rateLimitRPS, err := loadFloatWithDefault("STELE_HTTP_RATE_LIMIT_RPS", 0)
+	if err != nil {
+		return Config{}, err
+	}
+	rateLimitBurst, err := loadIntWithDefault("STELE_HTTP_RATE_LIMIT_BURST", 0)
+	if err != nil {
+		return Config{}, err
+	}
 	if maxRequestBodyBytes <= 0 || maxHeaderBytes <= 0 || readHeaderTimeout <= 0 || readTimeout <= 0 || writeTimeout <= 0 || idleTimeout <= 0 || shutdownTimeout <= 0 {
 		return Config{}, fmt.Errorf("HTTP runtime limits must be greater than zero")
+	}
+	if rateLimitRPS < 0 || rateLimitBurst < 0 {
+		return Config{}, fmt.Errorf("HTTP rate limit settings must not be negative")
+	}
+	if rateLimitRPS == 0 && rateLimitBurst != 0 {
+		return Config{}, fmt.Errorf("STELE_HTTP_RATE_LIMIT_BURST requires a positive STELE_HTTP_RATE_LIMIT_RPS")
+	}
+	if rateLimitRPS > 100000 || rateLimitBurst > 1000000 {
+		return Config{}, fmt.Errorf("HTTP rate limit settings exceed documented bounds")
+	}
+	if rateLimitRPS > 0 && rateLimitBurst == 0 {
+		return Config{}, fmt.Errorf("STELE_HTTP_RATE_LIMIT_BURST must be greater than zero when rate limiting is enabled")
 	}
 
 	maintenanceInterval, err := loadDurationWithDefault("STELE_JOBS_MAINTENANCE_INTERVAL", 15*time.Minute)
@@ -617,6 +640,8 @@ func LoadFromEnv() (Config, error) {
 			WriteTimeout:        writeTimeout,
 			IdleTimeout:         idleTimeout,
 			ShutdownTimeout:     shutdownTimeout,
+			RateLimitRPS:        rateLimitRPS,
+			RateLimitBurst:      rateLimitBurst,
 		},
 		PostgresDSN:                         postgresDSN,
 		Migrations:                          MigrationConfig{Policy: migrationPolicy},
@@ -949,6 +974,14 @@ func loadMCPConfig(mode Mode) (MCPConfig, error) {
 	}
 	if path == "" || len(path) > 128 || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "?#\r\n") {
 		return MCPConfig{}, fmt.Errorf("STELE_MCP_PATH must be a non-empty absolute path without query or fragment")
+	}
+	if path == "/" || strings.HasSuffix(path, "/") || strings.ContainsFunc(path, unicode.IsControl) || strings.ContainsAny(path, " \t") {
+		return MCPConfig{}, fmt.Errorf("STELE_MCP_PATH must be a dedicated exact path: no root, trailing slash, whitespace, or control characters")
+	}
+	// Wildcard-shaped segments would turn the configured path into a pattern
+	// that could claim more routes than the operator intended.
+	if strings.ContainsAny(path, "{}") || strings.Contains(path, "//") {
+		return MCPConfig{}, fmt.Errorf("STELE_MCP_PATH must be a literal path: no wildcard segments or repeated slashes")
 	}
 	if maxQueryBytes < 1 || maxQueryBytes > 16<<10 || maxPayloadBytes < 1 || maxPayloadBytes > 1<<20 || maxResults < 1 || maxResults > 100 || maxIDs < 1 || maxIDs > 1000 {
 		return MCPConfig{}, fmt.Errorf("MCP safety limits are invalid")

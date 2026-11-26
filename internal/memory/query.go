@@ -62,6 +62,13 @@ type QueryStore interface {
 	ReadMemoryProvenance(ctx context.Context, scope Scope, memoryID string) ([]ProvenanceRecord, error)
 }
 
+// DisclosableQueryStore lets a store apply disclosure eligibility inside the
+// listing query, where persisted source labels and version existence are
+// authoritative, instead of post-filtering an already-limited privileged list.
+type DisclosableQueryStore interface {
+	ListDisclosableCanonicalMemories(ctx context.Context, input ListMemoriesInput) ([]CanonicalMemory, error)
+}
+
 type QueryService struct {
 	store QueryStore
 }
@@ -117,7 +124,13 @@ func (s *QueryService) ListDisclosableMemories(ctx context.Context, input ListMe
 		return nil, fmt.Errorf("query store is not configured")
 	}
 
-	memories, err := s.store.ListCanonicalMemories(ctx, input.Scope, false)
+	var memories []CanonicalMemory
+	var err error
+	if lister, ok := s.store.(DisclosableQueryStore); ok {
+		memories, err = lister.ListDisclosableCanonicalMemories(ctx, input)
+	} else {
+		memories, err = s.store.ListCanonicalMemories(ctx, input.Scope, false)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -20,40 +20,58 @@ func validGoalRequest(t *testing.T) (InsightDerivationRequest, InsightCandidate)
 		ProviderVersion: "provider-goal-v1", SchemaVersion: SchemaVersionV1, PolicyVersion: "goal-policy-v1", InputDigest: "goal-input-1", Limits: DefaultLimits(), Now: now, Goal: goal,
 	}
 	digest, err := EvidenceDigest(request.Evidence)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	replay, err := InsightReplayID(request)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	candidate := InsightCandidate{ID: "goal-candidate-1", Scope: request.Scope, InsightType: request.InsightType, Title: "Ship the governed goal path", Summary: "A bounded reviewable goal", Evidence: request.Evidence, EvidenceDigest: digest, SourceWatermark: request.SourceWatermark, ScopeProof: request.ScopeProof, LifecycleVisibility: request.LifecycleVisibility, RedactionPolicy: request.RedactionPolicy, ProviderVersion: request.ProviderVersion, SchemaVersion: request.SchemaVersion, PolicyVersion: request.PolicyVersion, ReplayID: replay, Uncertainty: 0.2, Mode: request.Mode, CreatedAt: now, Goal: goal}
 	return request, candidate
 }
 
 func TestGoalCandidateRequiresBoundedMetadataAndEvidence(t *testing.T) {
 	request, candidate := validGoalRequest(t)
-	if err := ValidateInsightCandidate(request, candidate); err != nil { t.Fatalf("valid goal rejected: %v", err) }
+	if err := ValidateInsightCandidate(request, candidate); err != nil {
+		t.Fatalf("valid goal rejected: %v", err)
+	}
 
 	bad := candidate
 	bad.Goal = nil
-	if err := bad.Validate(request.Limits); err == nil { t.Fatal("goal candidate without metadata accepted") }
+	if err := bad.Validate(request.Limits); err == nil {
+		t.Fatal("goal candidate without metadata accepted")
+	}
 
 	bad = candidate
 	bad.Goal = &GoalMetadata{State: GoalState("running"), ReviewState: GoalReviewRequired}
-	if err := bad.Validate(request.Limits); err == nil { t.Fatal("goal candidate with unsupported state accepted") }
+	if err := bad.Validate(request.Limits); err == nil {
+		t.Fatal("goal candidate with unsupported state accepted")
+	}
 }
 
 func TestGoalReplayIdentityIncludesGoalStateAndValidity(t *testing.T) {
 	request, _ := validGoalRequest(t)
 	first, err := InsightReplayID(request)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	request.Goal.State = GoalStateCompleted
 	second, err := InsightReplayID(request)
-	if err != nil { t.Fatal(err) }
-	if first == second { t.Fatal("goal state change did not change replay identity") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatal("goal state change did not change replay identity")
+	}
 }
 
 func TestGoalCandidateRejectsExecutionRequest(t *testing.T) {
 	request, candidate := validGoalRequest(t)
 	candidate.Goal.ExecuteRequested = true
-	if err := candidate.Validate(request.Limits); err == nil { t.Fatal("goal execution request accepted") }
+	if err := candidate.Validate(request.Limits); err == nil {
+		t.Fatal("goal execution request accepted")
+	}
 }
 
 func TestGoalShadowDerivationPreservesMetadataAndRejectsForeignProjectEvidence(t *testing.T) {

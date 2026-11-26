@@ -1238,9 +1238,7 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (result SearchR
 		fusionDiagnostics = append(fusionDiagnostics, ContextDiagnostic{Section: "diversity", Status: "policy_applied", Reason: diversityPolicy.Name + ":" + diversityPolicy.Version, Included: len(diversitySelection.Candidates), Omitted: diversitySelection.Dispositions.Duplicate + diversitySelection.Dispositions.Diversity})
 	}
 	scored := make([]SearchHit, 0, len(fused))
-	memoryIDs := make([]string, 0, len(fused))
 	for candidateIndex, candidate := range fused {
-		memoryIDs = append(memoryIDs, candidate.Memory.ID)
 		searchHit := SearchHit{
 			Memory: candidate.Memory,
 			Score: ScoreBreakdown{
@@ -1300,7 +1298,7 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (result SearchR
 	shadowCandidates = s.observeQueryAnalysisShadow(ctx, input, queryAnalysisShadowInputs, queryAnalysisShadowLimits)
 
 	if s.citations != nil && len(scored) > 0 {
-		memoryIDs = make([]string, 0, len(scored))
+		memoryIDs := make([]string, 0, len(scored))
 		for _, hit := range scored {
 			memoryIDs = append(memoryIDs, hit.Memory.ID)
 		}
@@ -2071,16 +2069,6 @@ func boundedAnalysisElapsedNS(elapsed, max time.Duration) int64 {
 	return elapsed.Nanoseconds()
 }
 
-func countAnalysisSubqueries(result QueryAnalysisResult) int {
-	count := 0
-	for index, signal := range result.Signals {
-		if index > 0 && signal.Kind == QueryAnalysisSignalSubquery {
-			count++
-		}
-	}
-	return count
-}
-
 // queryAnalysisDiagnostic converts the validated analyzer result into the
 // allowlisted API diagnostic shape. It intentionally carries aggregate values
 // only; callers may fill CandidateCount after recall completes.
@@ -2341,26 +2329,6 @@ func applyFeedbackAwareRankingHint(scored []SearchHit, summarizer UsefulnessSumm
 			continue
 		}
 		scored[i].Score.Overall += feedbackRankingAdjustment(summary)
-	}
-}
-
-func rankingRolloutAdjustment(policy memory.RankingRolloutPolicy, summary memory.UsefulnessFeedbackSummary) float64 {
-	adjustment := feedbackRankingAdjustment(summary)
-	if policy.Mode == memory.RankingRolloutModeDiagnosticsOnly || policy.Mode == memory.RankingRolloutModeDryRun {
-		return adjustment
-	}
-	switch policy.ThresholdStatus {
-	case memory.RankingRolloutThresholdStatusSatisfied:
-		return adjustment
-	case memory.RankingRolloutThresholdStatusBlocked:
-		return 0
-	case memory.RankingRolloutThresholdStatusInsufficient:
-		if summary.TotalActive >= policy.EvidenceMinimum && policy.EvidenceMinimum > 0 {
-			return adjustment
-		}
-		return 0
-	default:
-		return 0
 	}
 }
 

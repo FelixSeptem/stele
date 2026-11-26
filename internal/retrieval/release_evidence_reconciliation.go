@@ -57,11 +57,11 @@ type ReconciliationRecord struct {
 }
 
 type ReconciliationInspection struct {
-	PolicyID        string                 `json:"policy_id"`
-	HandoffIdentity string                 `json:"handoff_identity"`
-	Eligible        bool                   `json:"eligible"`
-	Reason          ReconciliationReason   `json:"reason"`
-	ObservedAt      time.Time              `json:"observed_at"`
+	PolicyID        string               `json:"policy_id"`
+	HandoffIdentity string               `json:"handoff_identity"`
+	Eligible        bool                 `json:"eligible"`
+	Reason          ReconciliationReason `json:"reason"`
+	ObservedAt      time.Time            `json:"observed_at"`
 }
 
 type ReconciliationTrigger struct {

@@ -41,9 +41,7 @@ type Runner interface {
 	Start(ctx context.Context) error
 }
 
-type noopRunner struct {
-	mode config.Mode
-}
+type noopRunner struct{}
 
 type bootstrapper interface {
 	Bootstrap(ctx context.Context) error
@@ -642,12 +640,6 @@ func recordRuntimeOperation(observer telemetry.Observer, mode config.Mode, opera
 	observer.RecordOperation(context.Background(), telemetry.OperationEvent{Mode: string(mode), Component: "runtime", Operation: operation, Status: status})
 }
 
-type noopBootstrapper struct{}
-
-func (noopBootstrapper) Bootstrap(ctx context.Context) error {
-	return nil
-}
-
 func staticAPIKeysFromConfig(cfg config.Config) auth.StaticAPIKeys {
 	return staticAPIKeys(cfg.Auth.APIKeys)
 }
@@ -697,6 +689,8 @@ func httpDependenciesFromConfig(cfg config.Config) HTTPDependencies {
 			ReadTimeout:         cfg.HTTP.ReadTimeout,
 			WriteTimeout:        cfg.HTTP.WriteTimeout,
 			IdleTimeout:         cfg.HTTP.IdleTimeout,
+			RateLimitRPS:        cfg.HTTP.RateLimitRPS,
+			RateLimitBurst:      cfg.HTTP.RateLimitBurst,
 		},
 		APIKeys:      staticAPIKeysFromConfig(cfg),
 		AdminAPIKeys: staticAdminAPIKeysFromConfig(cfg),
