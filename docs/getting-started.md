@@ -44,14 +44,15 @@ tenant/project/namespace 作用域。bootstrap-admin 密钥用于创建第一个
 它不是通用的运行时凭据。在为公共 Provider 请求上下文之前，先为目标作用域配置披露策略。
 
 [Provider 参考](agent-runtime-memory-provider.md) 记录了公共运行时的能力发现、绑定、
-上下文与写入操作。[MCP 集成指南](integrations/mcp-agent-skill.md) 记录了管理员运营
-的工作流。不要在集成示例中使用直接数据库写入：写入必须遵循 Stele 的受治理 API 或
-MCP 契约。
+上下文与写入操作。[MCP 集成指南](integrations/mcp-agent-skill.md) 记录了 Agent 直接只读
+接入与管理员运营工作流。不要在集成示例中使用直接数据库写入：写入必须遵循 Stele 的受治理
+API 或 MCP 契约。
 
 ## 选择下一步集成路径
 
 - 公共 agent 运行时，继续阅读 [Provider 参考](agent-runtime-memory-provider.md)。
-- 管理员审阅记忆，使用 [MCP 集成指南](integrations/mcp-agent-skill.md)。
+- Agent 宿主直接以 MCP 只读接入，或管理员审阅记忆，使用
+  [MCP 集成指南](integrations/mcp-agent-skill.md)。
 - 自定义端点级客户端，使用 [OpenAPI 契约](../openapi/spec.go)。
 - 部署运维，继续阅读[自托管](self-hosting.md)。
 

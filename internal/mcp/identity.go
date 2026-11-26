@@ -9,13 +9,24 @@ import (
 )
 
 type WhoAmIResponse struct {
-	PrincipalID          string       `json:"principal_id"`
-	Role                 string       `json:"role"`
-	AccessMode           string       `json:"access_mode"`
-	ActiveScopeAvailable bool         `json:"active_scope_available"`
-	ScopeDigest          string       `json:"scope_digest,omitempty"`
-	Credential           string       `json:"-"`
-	Scope                memory.Scope `json:"-"`
+	PrincipalID          string             `json:"principal_id"`
+	Role                 string             `json:"role"`
+	AccessMode           string             `json:"access_mode"`
+	ActiveScopeAvailable bool               `json:"active_scope_available"`
+	Writable             bool               `json:"writable"`
+	ScopeDigest          string             `json:"scope_digest,omitempty"`
+	Disclosure           *DisclosureSummary `json:"disclosure,omitempty"`
+	Credential           string             `json:"-"`
+	Scope                memory.Scope       `json:"-"`
+}
+
+// DisclosureSummary publishes only the current grant's profile ceiling. It is
+// returned for a resolved scope so an agent can select reference-only or
+// authorized bounded content without a separate Provider bootstrap call.
+type DisclosureSummary struct {
+	PolicyVersion   string   `json:"policy_version"`
+	AllowedProfiles []string `json:"allowed_profiles"`
+	DefaultProfile  string   `json:"default_profile"`
 }
 
 func BuildWhoAmI(dispatch DispatchContext, activeScopeAvailable bool) WhoAmIResponse {
@@ -24,6 +35,7 @@ func BuildWhoAmI(dispatch DispatchContext, activeScopeAvailable bool) WhoAmIResp
 		Role:                 dispatch.Role,
 		AccessMode:           dispatch.AccessMode,
 		ActiveScopeAvailable: activeScopeAvailable,
+		Writable:             dispatch.Writable,
 		ScopeDigest:          scopeDigest(dispatch.Scope),
 	}
 }

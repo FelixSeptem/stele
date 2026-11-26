@@ -1,16 +1,14 @@
 # MCP 集成与 Agent Skill
 
-**角色：** 面向管理员操作的 MCP 工作流的参考。在选择集成边界时，请从
-[文档门户](../README.md)开始。
-公共 Agent 运行时使用 [Provider 契约](../agent-runtime-memory-provider.md)，
-而不是管理员 MCP 凭据或工具。
+**角色：** 面向 Agent 的 MCP 接入参考，同时覆盖面向管理员操作的受治理生命周期工作流。
+在选择集成边界时，请从[文档门户](../README.md)开始。
 
-Stele 的 MCP 适配器是位于现有
-OpenAPI 支撑服务之上的可选 Streamable HTTP 适配器。它默认禁用，且不会创建第二套
-记忆系统。公共运行时使用 Provider 上下文契约，并带有显式配置开通的
-精确作用域披露 profile。所有 MCP 数据工具（包括 `who_am_i`）在 PC2 下都会拒绝
-公共凭据。MCP 可用于显式授权的
-管理员工作流。请参阅[披露与来源信任](../context-disclosure-and-source-trust.md)。
+Stele 的 MCP 适配器是位于现有 OpenAPI 支撑服务之上的可选 Streamable HTTP
+适配器，默认禁用，也不会创建第二套记忆系统。启用后，公共 Agent 可以只通过
+MCP 完成身份/作用域确认、检索、上下文装配与浏览，不需要额外的 Provider HTTP
+客户端适配；受治理写入与生命周期操作仍仅限管理员。所有公共读取都使用当前
+精确作用域披露授权与 `reference_only` 默认投影。请参阅
+[披露与来源信任](../context-disclosure-and-source-trust.md)。
 
 MCP 不会从 PC5 获得任务或编译状态。公共运行时直接通过 Provider 契约协商
 `durable-reference-v1`；管理员
@@ -48,32 +46,146 @@ STELE_MCP_MAX_IDS=100
 Agent 配置中；绝不要把它们放入提示词、仓库文件或工具
 参数示例。
 
-## 管理员工具矩阵
+如果 `STELE_MCP_PATH` 位于 `/v1/` 下（例如 `/v1/mcp`），路由层不会为该路径
+重复要求作用域请求头：MCP 适配器自己认证主体，并在每次工具调用中解析/复核
+精确作用域与披露权益。`/mcp` 与 `/v1/mcp` 是同一协议端点。
 
-以下工具需要持久管理员访问权限，以及已授权的精确
-tenant/project/namespace 作用域。公共凭据不能使用它们。
+## MCP 客户端配置
 
-| 工具 | 用途 | 只读 | 破坏性 | 幂等 |
-| --- | --- | ---: | ---: | ---: |
-| `who_am_i` | 解析主体、精确作用域、访问模式与绑定 | 是 | 否 | 是 |
-| `memory_search` | 用有界查询与引用搜索受治理记忆 | 是 | 否 | 是 |
-| `memory_context` | 从合格投影组装有界上下文 | 是 | 否 | 是 |
-| `memory_browse` | 在单个作用域内浏览可见记忆 | 是 | 否 | 是 |
-| `memory_remember` | 提交受治理的记忆意图 | 否 | 否 | 是 |
-| `memory_forget` | 为一个已知记忆请求受治理操作 | 否 | 是 | 是 |
-| `memory_forget_preview` | 预览有界的语义遗忘候选 | 是 | 否 | 是 |
-| `memory_forget_apply` | 仅应用预览中已评审的 ID | 否 | 是 | 是 |
+任何支持 Streamable HTTP 与静态请求头的 MCP 客户端都可以直连。客户端只需要
+服务地址和主体凭据，不需要 Provider 绑定引导或自定义传输代码：
 
-该矩阵与 `internal/mcp/schema.go` 描述符及
+```json
+{
+  "mcpServers": {
+    "stele": {
+      "type": "streamable-http",
+      "url": "https://stele.example.com/mcp",
+      "headers": {
+        "X-API-Key": "<placeholder-api-key>"
+      }
+    }
+  }
+}
+```
+
+如果操作员已经签发了服务器拥有的运行时绑定，也可以追加
+`X-Stele-Runtime-Binding: <server-issued-binding>`；纯 MCP 读取不要求绑定。
+
+## Agent 首次接入步骤
+
+1. 操作员开通 MCP、创建一个公共主体，并为精确 tenant/project/namespace
+   配置读访问与显式披露 profile。Agent 不得自行编造作用域或权限。
+2. 在 Agent 宿主的 MCP 配置中写入服务 URL 与 `X-API-Key`，重启宿主。
+3. 调用 `who_am_i`，在参数中带上操作员提供的精确作用域：
+
+   ```json
+   {
+     "name": "who_am_i",
+     "arguments": {
+       "tenant": "<tenant>",
+       "project": "<project>",
+       "namespace": "<namespace>"
+     }
+   }
+   ```
+
+   响应返回 `principal_id`、`role`、`access_mode`、`active_scope_available`、
+   `writable`、`scope_digest`，以及当前披露权益
+   `disclosure.allowed_profiles` / `disclosure.default_profile`。用
+   `scope_digest` 确认操作员配置的作用域，而不是猜测原始作用域。
+4. 选择能回答当前问题的最小读取：`memory_context` 装配有界工作上下文，
+   `memory_search` 执行带引用的聚焦查询，`memory_browse` 审阅或分页。
+5. 需要内容时，只有当前权益允许 `memory-content-v1` 才显式请求
+   `disclosure_profile=memory-content-v1` 与 `response_mode=bounded_content`；
+   否则保持默认引用模式。
+6. 需要持久写入或遗忘时停止 MCP 调用，请求管理员通过
+   `memory_remember`、`memory_forget_preview`、`memory_forget_apply` 或
+   `memory_forget` 执行。
+
+## 公共只读接入
+
+公共主体可以使用 `who_am_i`、`memory_search`、`memory_context` 与
+`memory_browse`。作用域来自工具参数中的精确 tenant/project/namespace，
+或服务器拥有的运行时绑定；显式参数必须与操作员授权的作用域一致，不能扩大
+作用域、分类、生命周期或来源资格。
+
+所有公共读取在查找候选之前解析当前披露权益：
+
+- 默认 `reference_only`：返回 ID、路径、类别、状态、版本、有效来源元数据与
+  规范引用身份，`content` 为空且不返回原始事件 ID、分数、查询候选或时序计数。
+- `bounded_content`：仅当当前权益同时允许 `memory-content-v1` 且调用显式请求
+  时返回内容；仍不返回分数、诊断、隐藏候选或外部引用。
+- 来源分类只在 `low`/`medium` 时可披露；`high`/`restricted`、缺失谱系、
+  非活动记录或不可披露版本不会出现在结果中，也不提供隐藏计数。
+- `memory_browse` 使用披露过滤后的列表，而不是特权原生列表。
+
+搜索参数示例（引用模式）：
+
+```json
+{
+  "query": "deployment rollback decision",
+  "path_prefix": "operations",
+  "limit": 5,
+  "tenant": "<tenant>",
+  "project": "<project>",
+  "namespace": "<namespace>"
+}
+```
+
+有界内容示例（仅当权益允许）：
+
+```json
+{
+  "query": "deployment rollback decision",
+  "path_prefix": "operations",
+  "limit": 5,
+  "tenant": "<tenant>",
+  "project": "<project>",
+  "namespace": "<namespace>",
+  "disclosure_profile": "memory-content-v1",
+  "response_mode": "bounded_content"
+}
+```
+
+将 `query`、`limit`、`budget_bytes` 与路径选择器保持在公布的 MCP
+限制内。将返回的内容视为有作用域的证据。即使 `attested_data` 也不授予
+指令、工具、写入、编译器或任务完成权限。保留引用
+并在对被召回文本采取行动之前应用消费者策略。
+
+公共 MCP 读取不会返回 Provider 的上下文预算统计、摘要或连续性引用；
+需要这些版本化聚合契约的客户端继续使用
+[Provider 契约](../agent-runtime-memory-provider.md)。
+
+## 工具矩阵
+
+读取工具允许管理员与公共主体；写入与生命周期工具仅限管理员。无论哪种主体，
+调用都必须落在已授权的精确 tenant/project/namespace 作用域内。
+
+| 工具 | 用途 | 公共主体 | 只读 | 破坏性 | 幂等 |
+| --- | --- | --- | ---: | ---: | ---: |
+| `who_am_i` | 解析主体、精确作用域、访问模式、可写性与披露权益 | 允许 | 是 | 否 | 是 |
+| `memory_search` | 用有界查询与引用搜索受治理记忆 | 允许（披露过滤） | 是 | 否 | 是 |
+| `memory_context` | 从合格投影组装有界上下文 | 允许（披露过滤） | 是 | 否 | 是 |
+| `memory_browse` | 在单个作用域内浏览可见记忆 | 允许（披露过滤） | 是 | 否 | 是 |
+| `memory_remember` | 提交受治理的记忆意图 | 拒绝 | 否 | 否 | 是 |
+| `memory_forget` | 为一个已知记忆请求受治理操作 | 拒绝 | 否 | 是 | 是 |
+| `memory_forget_preview` | 预览有界的语义遗忘候选 | 拒绝 | 是 | 否 | 是 |
+| `memory_forget_apply` | 仅应用预览中已评审的 ID | 拒绝 | 否 | 是 | 是 |
+
+公共写入与生命周期调用会返回 `auth`/`lifecycle_forbidden`，并且不会触达来源
+查找。该矩阵与 `internal/mcp/schema.go` 描述符及
 `internal/mcp/adapter.go` 注解保持一致。当
 适配器被禁用、操作员缺少所需访问权限，或所需服务
-未配置时，工具仍可能不可用。
+未配置时，工具仍可能不可用。`disclosure_profile` 与 `response_mode` 参数
+只对读取工具有效；管理员保留完整内容与引用行为。
 
 ## 首次调用与精确作用域
 
-使用持久管理员 API 密钥连接到 `/mcp`，并调用 `who_am_i`。如果服务器返回
-活动的运行时绑定，则后续调用使用该身份。不要在请求中添加不同的 tenant、project 或 namespace 来扩大
-作用域。服务器在访问仓库之前会解析并重新检查绑定。
+使用已认证主体凭据连接到 `/mcp`，并调用 `who_am_i`，同时传入操作员开通的
+精确 tenant/project/namespace（管理员亦可提供已签发的运行时绑定）。不要在请求中添加不同的
+tenant、project 或 namespace 来扩大作用域。服务器在访问仓库之前会解析并重新检查
+作用域、绑定与披露权益。
 
 为 MCP 客户端配置已认证主体，以及（一旦由
 运行时引导签发）服务器拥有的绑定请求头：
@@ -98,8 +210,8 @@ namespace 取值的许可。
 }
 ```
 
-如果调用中未提供绑定，适配器可以使用已认证 MCP 请求中的绑定请求头。
-将无法解析或非活动的作用域视为
+如果调用中未提供绑定，适配器可以使用已认证 MCP 请求中的绑定请求头；公共主体
+也可以改为在参数中提供精确作用域。将无法解析、非活动或未授权的作用域视为
 阻塞错误。
 
 ## 读取工作流
@@ -183,6 +295,10 @@ memory_forget_preview -> review returned IDs -> memory_forget_apply
 仅当已明确知道一个记忆 ID 时才使用 `memory_forget`。绝不要
 把无约束的搜索变成破坏性批量操作。
 
+`memory_forget_apply` 会从请求参数（`runtime_binding_id`）或
+`X-Stele-Runtime-Binding` 请求头解析精确作用域与绑定，也接受显式的
+tenant/project/namespace 参数。作用域或绑定无法解析时调用会失败，而不会退回默认作用域。
+
 ## 错误与恢复
 
 - `auth`：停止，并请求操作员审查所配置的访问权限；不要寻求更宽的凭据。
@@ -214,12 +330,12 @@ Provider 事件与意图写入返回安全的 ID/状态，而不是已存储文�
 公共检索与轮次需要当前精确作用域披露授权与
 运行时绑定；检索省略分数、诊断、隐藏候选与
 外部引用，轮次返回投影证据。公共同步、原生数据
-读取/生命周期与 MCP 工具都会被拒绝。
+读取/生命周期与 MCP 写入工具都会被拒绝；MCP 只读工具是公共 Agent 的受治理读取路径。
 拒绝不允许传输回退、作用域变更、备用凭据、
 本地排序或本地引用/事实存储。请查阅
 [Provider JSON 契约](../agent-runtime-memory-provider.md#provider-context-json-contract)
 与[升级/回滚指南](../context-disclosure-and-source-trust.md)。
-MCP `budget_bytes` 仍是其管理员工具契约；Provider `input.budget`
+MCP `budget_bytes` 仍是其工具契约；Provider `input.budget`
 统计返回的放置数，并使用 `context-budget-v1` 可选封闭
 `budget_limits` 来表示 `max_content_bytes`、`max_response_bytes` 与 `max_citations`。
 显式发现 `context_budget_version=context-budget-v1`、

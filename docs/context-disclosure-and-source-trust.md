@@ -56,15 +56,18 @@ PC2 增加 `context-disclosure-v1` 与 `source-metadata-v1`，同时保留
 | `POST /v1/provider/turns` | 当前授权创建服务端签发轮次 | 仅运行时绑定会话；存储与返回的证据使用协商的封闭允许列表 |
 | Provider 同步/遗忘/turn-outcome | 403 | 在操作查找之前拒绝 |
 | 原生 search/context/list/history/provenance/session/intent 读取与生命周期路由 | 403 | 在操作查找之前拒绝 |
-| MCP 数据工具，包括读取、写入与生命周期操作 | 拒绝 | 在来源/绑定查找之前拒绝 |
+| MCP `who_am_i`/`memory_search`/`memory_context`/`memory_browse` | 已授权的披露过滤读取 | 仅活动同作用域低/中等级来源；无分数、诊断、隐藏候选或外部引用 |
+| MCP `memory_remember`/`memory_forget`/`memory_forget_preview`/`memory_forget_apply` | 拒绝（`lifecycle_forbidden`） | 在来源/绑定查找之前拒绝 |
 | 管理原生/MCP 操作 | 现有管理员与精确作用域检查 | 操作员特权保持显式 |
 
 检索与轮次请求默认使用授权的 profile 与 `reference_only`。
 只有当前 `memory-content-v1` 授权加上显式 `bounded_content` 才能
-返回检索内容或轮次摘要。公共调用方不能提供
-作用域、会话、轮次 ID、角色、诊断标志或其他权限覆盖；
+返回检索内容或轮次摘要；MCP 读取工具使用同一默认与显式模式请求。
+公共 MCP 调用方必须提供已授权的精确 tenant/project/namespace
+或服务器拥有的绑定，不能提供
+作用域覆盖、角色、诊断标志或其他权限提升；Provider
 绑定提供作用域/会话，轮次收到服务端签发的 ID。被拒绝的
-原生或 MCP 路由
+原生、Provider 或 MCP 写入/生命周期路由
 不构成使用其他凭据、本地排序、第二套记忆存储或
 传输回退的理由。未来的数据路由在实现
 相同披露边界之前保持关闭。固定推理能力发现仍可使用。

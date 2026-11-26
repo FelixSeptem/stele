@@ -5,17 +5,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FelixSeptem/stele/internal/auth"
 	"github.com/FelixSeptem/stele/internal/memory"
 	"github.com/FelixSeptem/stele/internal/retrieval"
 )
 
 type SafeMemoryHit struct {
-	ID         string               `json:"id"`
-	MemoryPath string               `json:"memory_path"`
-	Class      memory.MemoryClass   `json:"class"`
-	State      memory.MemoryState   `json:"state"`
-	Content    string               `json:"content"`
-	Citations  []retrieval.Citation `json:"citations,omitempty"`
+	ID             string                 `json:"id"`
+	MemoryPath     string                 `json:"memory_path"`
+	Class          memory.MemoryClass     `json:"class"`
+	State          memory.MemoryState     `json:"state"`
+	Version        int64                  `json:"version,omitempty"`
+	SourceMetadata *memory.SourceMetadata `json:"source_metadata,omitempty"`
+	Content        string                 `json:"content,omitempty"`
+	Citations      []retrieval.Citation   `json:"citations,omitempty"`
 }
 
 type SearchResponse struct {
@@ -33,14 +36,16 @@ type ContextResponse struct {
 }
 
 type SafeMemoryResource struct {
-	ID         string                  `json:"id"`
-	MemoryPath string                  `json:"memory_path"`
-	Class      memory.MemoryClass      `json:"class"`
-	State      memory.MemoryState      `json:"state"`
-	Content    string                  `json:"content"`
-	CreatedAt  time.Time               `json:"created_at"`
-	ModifiedAt time.Time               `json:"modified_at"`
-	Temporal   memory.TemporalMetadata `json:"temporal"`
+	ID             string                  `json:"id"`
+	MemoryPath     string                  `json:"memory_path"`
+	Class          memory.MemoryClass      `json:"class"`
+	State          memory.MemoryState      `json:"state"`
+	Version        int64                   `json:"version,omitempty"`
+	SourceMetadata *memory.SourceMetadata  `json:"source_metadata,omitempty"`
+	Content        string                  `json:"content,omitempty"`
+	CreatedAt      time.Time               `json:"created_at"`
+	ModifiedAt     time.Time               `json:"modified_at"`
+	Temporal       memory.TemporalMetadata `json:"temporal"`
 }
 
 type BrowseResponse struct {
@@ -111,6 +116,97 @@ func shapeBrowseResponse(page memory.MemoryPage, offset, limit int) BrowseRespon
 		next = end
 	}
 	return BrowseResponse{Items: items, NextOffset: next}
+}
+
+// shapeDisclosedSearchResponse projects public search output through the
+// current disclosure mode. Temporal selection counts are omitted because they
+// describe candidates outside the disclosable projection.
+func shapeDisclosedSearchResponse(result retrieval.SearchResult, scope memory.Scope, mode string) SearchResponse {
+	return SearchResponse{Hits: shapeDisclosedHits(result.Hits, scope, mode)}
+}
+
+func shapeDisclosedContextResponse(result retrieval.AssembledContext, scope memory.Scope, mode string) ContextResponse {
+	return ContextResponse{
+		Profile: shapeDisclosedHits(result.Profile, scope, mode), RecentSession: shapeDisclosedHits(result.RecentSession, scope, mode),
+		RecentEpisodes: shapeDisclosedHits(result.RecentEpisodes, scope, mode), RelevantSummaries: shapeDisclosedHits(result.RelevantSummaries, scope, mode),
+		RelatedEntities: shapeDisclosedHits(result.RelatedEntities, scope, mode),
+	}
+}
+
+func shapeDisclosedHits(hits []retrieval.SearchHit, scope memory.Scope, mode string) []SafeMemoryHit {
+	out := make([]SafeMemoryHit, 0, len(hits))
+	seen := make(map[string]bool, len(hits))
+	for _, hit := range hits {
+		m := hit.Memory
+		if m.State != memory.MemoryStateActive || m.Scope.Normalized() != scope.Normalized() || m.SourceVersion <= 0 || !m.SourceMetadata.Effective().Disclosable() || !disclosedMemoryClass(m.Class) || strings.TrimSpace(m.ID) == "" {
+			continue
+		}
+		path, err := memory.NormalizeMemoryPath(m.MemoryPath)
+		if err != nil || path != m.MemoryPath || seen[m.ID] {
+			continue
+		}
+		seen[m.ID] = true
+		source := m.SourceMetadata.Effective()
+		safe := SafeMemoryHit{ID: m.ID, MemoryPath: m.MemoryPath, Class: m.Class, State: m.State, Version: m.SourceVersion, SourceMetadata: &source}
+		if mode == auth.ResponseModeBoundedContent {
+			safe.Content = m.Content
+		}
+		out = append(out, safe)
+	}
+	return out
+}
+
+func shapeDisclosedBrowseResponse(items []memory.CanonicalMemory, scope memory.Scope, offset, limit int, mode string) BrowseResponse {
+	eligible := make([]memory.CanonicalMemory, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		if item.State != memory.MemoryStateActive || item.Scope.Normalized() != scope.Normalized() || item.SourceVersion <= 0 || !item.SourceMetadata.Effective().Disclosable() || !disclosedMemoryClass(item.Class) || strings.TrimSpace(item.ID) == "" {
+			continue
+		}
+		path, err := memory.NormalizeMemoryPath(item.MemoryPath)
+		if err != nil || path != item.MemoryPath || seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		eligible = append(eligible, item)
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(eligible) {
+		return BrowseResponse{Items: []SafeMemoryResource{}}
+	}
+	end := len(eligible)
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	out := make([]SafeMemoryResource, 0, end-offset)
+	for _, item := range eligible[offset:end] {
+		source := item.SourceMetadata.Effective()
+		resource := SafeMemoryResource{
+			ID: item.ID, MemoryPath: item.MemoryPath, Class: item.Class, State: item.State,
+			Version: item.SourceVersion, SourceMetadata: &source, CreatedAt: item.CreatedAt,
+			ModifiedAt: item.ModifiedAt, Temporal: memory.NewTemporalMetadata(item.TemporalValidity),
+		}
+		if mode == auth.ResponseModeBoundedContent {
+			resource.Content = item.Content
+		}
+		out = append(out, resource)
+	}
+	next := 0
+	if end < len(eligible) {
+		next = end
+	}
+	return BrowseResponse{Items: out, NextOffset: next}
+}
+
+func disclosedMemoryClass(class memory.MemoryClass) bool {
+	switch class {
+	case memory.MemoryClassProfile, memory.MemoryClassEpisodic, memory.MemoryClassProcedural, memory.MemoryClassSummary, memory.MemoryClassRelation:
+		return true
+	default:
+		return false
+	}
 }
 
 func parseTemporal(asOf, validFrom, validTo string) (memory.TemporalConstraint, error) {

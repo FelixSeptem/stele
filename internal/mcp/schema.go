@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/FelixSeptem/stele/internal/auth"
 	"github.com/FelixSeptem/stele/internal/memory"
 	"github.com/FelixSeptem/stele/internal/policy"
 )
@@ -83,32 +84,38 @@ func (s ScopeInput) ToScope() memory.Scope {
 }
 
 type SearchRequest struct {
-	Query            string `json:"query"`
-	Path             string `json:"path,omitempty"`
-	PathPrefix       string `json:"path_prefix,omitempty"`
-	Limit            int    `json:"limit,omitempty"`
-	AsOf             string `json:"as_of,omitempty"`
-	ValidFrom        string `json:"valid_from,omitempty"`
-	ValidTo          string `json:"valid_to,omitempty"`
-	RuntimeBindingID string `json:"runtime_binding_id,omitempty"`
+	Query             string `json:"query"`
+	Path              string `json:"path,omitempty"`
+	PathPrefix        string `json:"path_prefix,omitempty"`
+	Limit             int    `json:"limit,omitempty"`
+	AsOf              string `json:"as_of,omitempty"`
+	ValidFrom         string `json:"valid_from,omitempty"`
+	ValidTo           string `json:"valid_to,omitempty"`
+	DisclosureProfile string `json:"disclosure_profile,omitempty"`
+	ResponseMode      string `json:"response_mode,omitempty"`
+	RuntimeBindingID  string `json:"runtime_binding_id,omitempty"`
 	ScopeInput
 }
 
 type ContextRequest struct {
-	Query            string `json:"query"`
-	Path             string `json:"path,omitempty"`
-	PathPrefix       string `json:"path_prefix,omitempty"`
-	BudgetBytes      int    `json:"budget_bytes,omitempty"`
-	RuntimeBindingID string `json:"runtime_binding_id,omitempty"`
+	Query             string `json:"query"`
+	Path              string `json:"path,omitempty"`
+	PathPrefix        string `json:"path_prefix,omitempty"`
+	BudgetBytes       int    `json:"budget_bytes,omitempty"`
+	DisclosureProfile string `json:"disclosure_profile,omitempty"`
+	ResponseMode      string `json:"response_mode,omitempty"`
+	RuntimeBindingID  string `json:"runtime_binding_id,omitempty"`
 	ScopeInput
 }
 
 type BrowseRequest struct {
-	Limit            int    `json:"limit,omitempty"`
-	Offset           int    `json:"offset,omitempty"`
-	Path             string `json:"path,omitempty"`
-	PathPrefix       string `json:"path_prefix,omitempty"`
-	RuntimeBindingID string `json:"runtime_binding_id,omitempty"`
+	Limit             int    `json:"limit,omitempty"`
+	Offset            int    `json:"offset,omitempty"`
+	Path              string `json:"path,omitempty"`
+	PathPrefix        string `json:"path_prefix,omitempty"`
+	DisclosureProfile string `json:"disclosure_profile,omitempty"`
+	ResponseMode      string `json:"response_mode,omitempty"`
+	RuntimeBindingID  string `json:"runtime_binding_id,omitempty"`
 	ScopeInput
 }
 
@@ -245,6 +252,9 @@ func (r SearchRequest) Validate(l Limits) error {
 	if _, err := memory.NewMemoryPathSelector(r.Path, r.PathPrefix); err != nil {
 		return err
 	}
+	if err := validateDisclosureSelection(r.DisclosureProfile, r.ResponseMode); err != nil {
+		return err
+	}
 	return validateLimit(r.Limit, l.MaxResults)
 }
 
@@ -253,6 +263,9 @@ func (r ContextRequest) Validate(l Limits) error {
 		return fmt.Errorf("query exceeds MCP bound")
 	}
 	if _, err := memory.NewMemoryPathSelector(r.Path, r.PathPrefix); err != nil {
+		return err
+	}
+	if err := validateDisclosureSelection(r.DisclosureProfile, r.ResponseMode); err != nil {
 		return err
 	}
 	return validateLimit(r.BudgetBytes, l.MaxPayloadBytes)
@@ -265,7 +278,24 @@ func (r BrowseRequest) Validate(l Limits) error {
 	if _, err := memory.NewMemoryPathSelector(r.Path, r.PathPrefix); err != nil {
 		return err
 	}
+	if err := validateDisclosureSelection(r.DisclosureProfile, r.ResponseMode); err != nil {
+		return err
+	}
 	return validateLimit(r.Limit, l.MaxResults)
+}
+
+func validateDisclosureSelection(profile, mode string) error {
+	switch strings.TrimSpace(profile) {
+	case "", auth.DisclosureProfileReference, auth.DisclosureProfileContent:
+	default:
+		return fmt.Errorf("disclosure profile is invalid")
+	}
+	switch strings.TrimSpace(mode) {
+	case "", auth.ResponseModeReferenceOnly, auth.ResponseModeBoundedContent:
+	default:
+		return fmt.Errorf("response mode is invalid")
+	}
+	return nil
 }
 
 func (r RememberRequest) Validate(l Limits) error {

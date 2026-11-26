@@ -2,18 +2,21 @@ package app
 
 import (
 	"errors"
-	"github.com/FelixSeptem/stele/internal/auth"
-	"github.com/FelixSeptem/stele/internal/memory"
 	"net/http"
+
+	"github.com/FelixSeptem/stele/internal/auth"
+	"github.com/FelixSeptem/stele/internal/config"
+	"github.com/FelixSeptem/stele/internal/memory"
 )
 
 // All registered public data routes are denied unless listed here. This keeps
 // future native/Provider additions closed until they implement PC2 projections.
-func disclosureRouteGate(next http.Handler) http.Handler {
+func disclosureRouteGate(next http.Handler, mcp config.MCPConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.PrincipalFromContext(r.Context())
 		if ok && p.Role != auth.PrincipalRoleAdmin {
-			allowed := r.Method == "POST" && (r.URL.Path == "/v1/provider/runtime" || r.URL.Path == "/v1/provider/context" || r.URL.Path == "/v1/provider/retrieve" || r.URL.Path == "/v1/provider/turns" || r.URL.Path == "/v1/provider/events" || r.URL.Path == "/v1/provider/intents" || r.URL.Path == "/v1/provider/corrections" || r.URL.Path == "/v1/events")
+			allowed := mcp.Enabled && r.URL.Path == mcp.Path
+			allowed = allowed || (r.Method == "POST" && (r.URL.Path == "/v1/provider/runtime" || r.URL.Path == "/v1/provider/context" || r.URL.Path == "/v1/provider/retrieve" || r.URL.Path == "/v1/provider/turns" || r.URL.Path == "/v1/provider/events" || r.URL.Path == "/v1/provider/intents" || r.URL.Path == "/v1/provider/corrections" || r.URL.Path == "/v1/events"))
 			allowed = allowed || (r.Method == "POST" && (r.URL.Path == "/v1/provider/references" || r.URL.Path == "/v1/provider/references/status" || r.URL.Path == "/v1/provider/references/lookup"))
 			allowed = allowed || (r.Method == "POST" && (r.URL.Path == "/v1/provider/projections" || r.URL.Path == "/v1/provider/projections/history"))
 			allowed = allowed || (r.Method == "GET" && (r.URL.Path == "/v1/provider/status" || r.URL.Path == "/v1/provider/capabilities" || r.URL.Path == "/v1/reasoning/capabilities"))

@@ -26,8 +26,8 @@
 
 - 需要受治理上下文或记忆写入的公共 agent 运行时，使用
   [Provider 参考](agent-runtime-memory-provider.md)。
-- 管理员运营的检查与审阅工作流，使用
-  [MCP 管理员指南](integrations/mcp-agent-skill.md)。
+- 希望 Agent 宿主直接以 MCP 只读接入，或管理员执行检查、写入与审阅工作流，使用
+  [MCP 集成指南](integrations/mcp-agent-skill.md)。
 - 构建针对具体端点的服务客户端时，使用 [OpenAPI 源](../openapi/spec.go)。
   必须保留认证与精确作用域规则。
 
@@ -52,5 +52,6 @@
 | HTTP 请求/响应结构 | [OpenAPI 源](../openapi/spec.go) |
 | 公共运行时集成 | [Provider 参考](agent-runtime-memory-provider.md) 及其版本化能力 |
 | 管理员工具 | [MCP 集成指南](integrations/mcp-agent-skill.md) |
+| Agent 直接只读接入 | [MCP 集成指南](integrations/mcp-agent-skill.md) |
 | 部署与运维 | [自托管参考](self-hosting.md) |
 | 变更要求与设计理由 | [OpenSpec 配置](../openspec/config.yaml) 与[活跃变更](../openspec/changes) |

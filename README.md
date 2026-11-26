@@ -68,17 +68,20 @@ curl http://localhost:8080/ready
 | 你需要… | 从…开始 | 不要用于 |
 | --- | --- | --- |
 | 为公共 agent 运行时提供受治理上下文或写入 | [Provider 运行时](docs/agent-runtime-memory-provider.md) | 管理员 MCP 或原生读取回退 |
-| 让管理员检查或审阅记忆 | [MCP 集成](docs/integrations/mcp-agent-skill.md) | 公共 agent 凭据 |
+| 让公共 agent 通过 MCP 直接读取受治理记忆 | [MCP 集成](docs/integrations/mcp-agent-skill.md) | 未授权作用域或写入回退 |
+| 让管理员检查、写入或审阅记忆 | [MCP 集成](docs/integrations/mcp-agent-skill.md) | 公共 agent 写入凭据 |
 | 构建自定义服务客户端 | [OpenAPI](openapi/spec.go) | 绕过主体与作用域规则 |
 | 运维部署 | [自托管](docs/self-hosting.md) | 应用业务状态管理 |
 
-## Agent 访问：Provider 运行时与管理员 MCP
+## Agent 访问：Provider 运行时与 MCP
 
 公共 agent 凭据使用 [Provider 契约](docs/agent-runtime-memory-provider.md)。先配置显式的
 精确作用域披露 profile，发现能力，初始化运行时绑定，然后请求 `/v1/provider/context`。
 默认的 `reference_only` 模式返回结构化引用。`bounded_content` 需要 `memory-content-v1`
 profile 以及显式的模式请求。公共凭据可以使用披露投影后的 Provider 检索与服务端签发的轮次
-路由，但不能使用原生检索或 MCP 工具，包括 `who_am_i`。基于 PostgreSQL 的运行时初始化还会
+路由，也可以直接使用 MCP 只读工具（`who_am_i`、`memory_search`、`memory_context`、
+`memory_browse`），但受同一精确作用域披露授权约束；原生检索、Provider 同步/遗忘与 MCP
+写入/生命周期工具仍会拒绝公共凭据。基于 PostgreSQL 的运行时初始化还会
 确保精确作用域会话记录存在，因此第一次 Provider 轮次不需要单独的原生会话创建调用。
 
 持久化的 task/run/handoff/compilation 引用、上下文预算与摘要/连续性，以及运行时结果/反馈，
@@ -103,14 +106,15 @@ STELE_MCP_ENABLED=true
 STELE_MCP_PATH=/mcp
 ```
 
-对于管理员运营的记忆工作流，重启 API 运行时，并配置 MCP 客户端使用持久化管理员凭据与明确
-授权的精确作用域调用 `/mcp`。以如下方式开始操作员工作流：
+公共 agent 只需配置服务 URL 与 `X-API-Key`，即可直接调用只读工具；作用域与披露权益必须由
+操作员预先开通。管理员工作流使用持久化管理员凭据与明确授权的精确作用域调用 `/mcp`。以如下
+方式开始只读工作流：
 
 ```text
 who_am_i -> memory_context or memory_search -> answer with citations
 ```
 
-使用 `memory_remember` 提交带理由与幂等键的受治理持久写入。对于语义遗忘，先使用
+管理员使用 `memory_remember` 提交带理由与幂等键的受治理持久写入。对于语义遗忘，先使用
 `memory_forget_preview`，然后只应用已审阅的 ID，使用 `memory_forget_apply`。
 
 完整设置、当前请求结构、工具注解、限制与错误处理见
@@ -120,23 +124,23 @@ who_am_i -> memory_context or memory_search -> answer with citations
 
 仓库提供的可移植 Agent Skill 是
 [skills/stele-memory/SKILL.md](skills/stele-memory/SKILL.md)。把它复制到你的 agent 宿主的
-技能目录，或作为仓库上下文引入。它教授 Provider 配置与模式校验、保守的来源处理、管理员 MCP
-工作流、引用以及有界错误处理。
+技能目录，或作为仓库上下文引入。它教授 Provider 配置与模式校验、MCP 直接只读接入、
+保守的来源处理、管理员 MCP 工作流、引用以及有界错误处理。
 
 ## MCP 工具矩阵
 
-在当前披露契约下，这些工具要求管理员访问权限。公共运行时改用 Provider 操作。
+读取工具允许公共 agent 与管理员，写入与生命周期工具要求管理员访问权限。
 
-| 工具 | 用途 | 安全类别 |
-| --- | --- | --- |
-| `who_am_i` | 解析身份、作用域与绑定 | 只读、幂等 |
-| `memory_search` | 检索受治理证据 | 只读、幂等 |
-| `memory_context` | 装配有界上下文 | 只读、幂等 |
-| `memory_browse` | 审阅可见记忆 | 只读、幂等 |
-| `memory_remember` | 提交受治理记忆意图 | 幂等写入 |
-| `memory_forget_preview` | 审阅语义遗忘候选 | 只读、幂等 |
-| `memory_forget_apply` | 应用已审阅的候选 ID | 破坏性、幂等 |
-| `memory_forget` | 对一条已知记忆 ID 执行操作 | 破坏性、幂等 |
+| 工具 | 用途 | 公共主体 | 安全类别 |
+| --- | --- | --- | --- |
+| `who_am_i` | 解析身份、作用域、可写性与披露权益 | 允许 | 只读、幂等 |
+| `memory_search` | 检索受治理证据 | 允许（披露过滤） | 只读、幂等 |
+| `memory_context` | 装配有界上下文 | 允许（披露过滤） | 只读、幂等 |
+| `memory_browse` | 审阅可见记忆 | 允许（披露过滤） | 只读、幂等 |
+| `memory_remember` | 提交受治理记忆意图 | 拒绝 | 幂等写入 |
+| `memory_forget_preview` | 审阅语义遗忘候选 | 拒绝 | 只读、幂等 |
+| `memory_forget_apply` | 应用已审阅的候选 ID | 拒绝 | 破坏性、幂等 |
+| `memory_forget` | 对一条已知记忆 ID 执行操作 | 拒绝 | 破坏性、幂等 |
 
 ## 文档路径
 
@@ -204,7 +208,8 @@ token、快照或业务状态权限。
 ## 上下文披露与来源信任
 
 公共运行时凭据需要显式的精确作用域披露配置。Provider 上下文默认返回结构化引用；有界内容
-需要 content profile 与显式模式。不受支持的 native/MCP 数据路由会在查询前拒绝公共凭据。
+需要 content profile 与显式模式。MCP 只读工具遵循同一披露边界，而原生读取、Provider 同步/
+遗忘与 MCP 写入/生命周期路由会在查询前拒绝公共凭据。
 来源标签贯穿治理与历史持久保存；缺失谱系的数据视为不可信/受限。已证实的来源数据不授予任何
 指令、工具、写入或业务状态权限。端点行为、管理、版本化以及升级/回滚见
 [披露/来源指南](docs/context-disclosure-and-source-trust.md)。

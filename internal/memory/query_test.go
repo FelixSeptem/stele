@@ -278,3 +278,30 @@ func TestQueryServiceMemoryResourceDerivedArtifactHasNoInterval(t *testing.T) {
 		t.Fatalf("Temporal.Origin = %q, want %q", resource.Temporal.Origin, TemporalValidityOriginNone)
 	}
 }
+
+func TestListDisclosableMemoriesFiltersLifecycleVersionSourceAndPath(t *testing.T) {
+	scope := Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"}
+	low := CanonicalMemory{
+		ID: "mem_low", Scope: scope, MemoryPath: "agents/research", Class: MemoryClassEpisodic,
+		State: MemoryStateActive, Content: "visible", SourceVersion: 2,
+		SourceMetadata: SourceMetadata{Version: SourceMetadataVersion, Trust: SourceTrustUntrusted, Classification: SourceClassificationLow},
+	}
+	restricted := low
+	restricted.ID, restricted.MemoryPath = "mem_restricted", "agents/private"
+	restricted.SourceMetadata.Classification = SourceClassificationHigh
+	unversioned := low
+	unversioned.ID, unversioned.SourceVersion = "mem_unversioned", 0
+	inactive := low
+	inactive.ID, inactive.State = "mem_suppressed", MemoryStateSuppressed
+	foreignPath := low
+	foreignPath.ID, foreignPath.MemoryPath = "mem_foreign_path", "agents/../private"
+
+	service := NewQueryService(&stubQueryStore{list: []CanonicalMemory{low, restricted, unversioned, inactive, foreignPath}})
+	items, err := service.ListDisclosableMemories(context.Background(), ListMemoriesInput{Scope: scope, PathPrefix: "agents/research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ID != "mem_low" {
+		t.Fatalf("ListDisclosableMemories() = %+v, want only the disclosable active versioned memory", items)
+	}
+}

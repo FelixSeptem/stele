@@ -71,12 +71,13 @@ Worker 负责异步整合与恢复。Scheduler 决定何时派发有界工作；
 ## MCP 适配器
 
 - `internal/mcp/schema.go`：工具名、请求结构、校验限制与工具描述符。
-- `internal/mcp/adapter.go`：Streamable HTTP MCP 服务器、请求作用域解析、读取工具、
-  受治理记忆写入与生命周期流程。
+- `internal/mcp/adapter.go`：Streamable HTTP MCP 服务器、请求作用域解析、公共只读工具、
+  管理员受治理记忆写入与生命周期流程。
 - `internal/mcp/contract_test.go`：协议级行为与脱敏覆盖。
 
 当前工具记录在 [MCP 集成指南](integrations/mcp-agent-skill.md)中。MCP 仍是可选项且默认
-禁用；OpenAPI 仍是主要服务边界。
+禁用；OpenAPI 仍是主要服务边界。公共主体可使用披露过滤后的只读工具，写入与生命周期
+工具要求管理员权限。
 
 ## Provider 适配器与同步
 
@@ -106,8 +107,9 @@ Provider 适配器组合既有的 event、intent、retrieval、context、lifecyc
 
 ## 上下文披露与来源信任
 
-公共运行时凭据需要显式的精确作用域披露配置。Provider 上下文默认返回结构化引用；有界内容
-需要 content profile 与显式模式。不受支持的 native/MCP 数据路由会在查询前拒绝公共凭据。
+公共运行时凭据需要显式的精确作用域披露配置。Provider 上下文与 MCP 只读工具默认返回结构化
+引用；有界内容需要 content profile 与显式模式。原生读取、Provider 同步/遗忘与 MCP 写入/
+生命周期路由会在查询前拒绝公共凭据。
 来源标签贯穿治理与历史持久保存；缺失谱系的数据视为不可信/受限。已证实的来源数据不授予
 任何指令、工具、写入或业务状态权限。端点行为、管理、版本化以及升级/回滚见
 [披露/来源指南](context-disclosure-and-source-trust.md)。

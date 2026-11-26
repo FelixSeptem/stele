@@ -1838,7 +1838,7 @@ func NewHTTPHandler(deps HTTPDependencies) http.Handler {
 		if candidate, ok := deps.Metrics.(telemetry.Observer); ok {
 			observer = candidate
 		}
-		handler = principalProtectedRoutes(handler, deps.PrincipalAuthorizer, observer)
+		handler = principalProtectedRoutes(handler, deps.PrincipalAuthorizer, observer, deps.MCP)
 	}
 	return requestMiddleware(limitRequestBody(handler, deps.HTTP.MaxRequestBodyBytes), deps.Logger)
 }
@@ -1855,8 +1855,16 @@ func limitRequestBody(next http.Handler, maxBytes int64) http.Handler {
 	})
 }
 
-func principalProtectedRoutes(next http.Handler, authorizer auth.PrincipalAuthorizer, observer telemetry.Observer) http.Handler {
+func principalProtectedRoutes(next http.Handler, authorizer auth.PrincipalAuthorizer, observer telemetry.Observer, mcp config.MCPConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The MCP adapter authenticates its own credential and enforces current
+		// exact-scope disclosure per tool call, including when its path is under
+		// /v1. Do not require duplicate scope headers or gate a self-enforcing
+		// protocol endpoint.
+		if mcp.Enabled && r.URL.Path == mcp.Path {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {
 			next.ServeHTTP(w, r)
 			return
@@ -1866,10 +1874,10 @@ func principalProtectedRoutes(next http.Handler, authorizer auth.PrincipalAuthor
 			requiredRole = auth.PrincipalRoleAdmin
 		}
 		if r.Method == http.MethodPost && (r.URL.Path == "/v1/provider/projections" || r.URL.Path == "/v1/provider/projections/history") {
-			auth.PrincipalMiddlewareWithErrorWriter(authorizer, requiredRole, observer, writeProjectionAccessError)(disclosureRouteGate(next)).ServeHTTP(w, r)
+			auth.PrincipalMiddlewareWithErrorWriter(authorizer, requiredRole, observer, writeProjectionAccessError)(disclosureRouteGate(next, mcp)).ServeHTTP(w, r)
 			return
 		}
-		auth.PrincipalMiddlewareWithObserver(authorizer, requiredRole, observer)(disclosureRouteGate(next)).ServeHTTP(w, r)
+		auth.PrincipalMiddlewareWithObserver(authorizer, requiredRole, observer)(disclosureRouteGate(next, mcp)).ServeHTTP(w, r)
 	})
 }
 

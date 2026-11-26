@@ -105,6 +105,43 @@ func (s *QueryService) ListMemories(ctx context.Context, input ListMemoriesInput
 	return MemoryPage{Items: items}, nil
 }
 
+// ListDisclosableMemories applies the public disclosure boundary before a
+// caller can project any listing. Only active, versioned, disclosable canonical
+// memory inside the exact scope is eligible; hidden or non-disclosable rows are
+// skipped rather than counted.
+func (s *QueryService) ListDisclosableMemories(ctx context.Context, input ListMemoriesInput) ([]CanonicalMemory, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+	if s.store == nil {
+		return nil, fmt.Errorf("query store is not configured")
+	}
+
+	memories, err := s.store.ListCanonicalMemories(ctx, input.Scope, false)
+	if err != nil {
+		return nil, err
+	}
+	selector, _ := NewMemoryPathSelector(input.Path, input.PathPrefix)
+	items := make([]CanonicalMemory, 0, len(memories))
+	for _, canonical := range memories {
+		if canonical.State != MemoryStateActive || canonical.SourceVersion <= 0 || !canonical.SourceMetadata.Effective().Disclosable() {
+			continue
+		}
+		path, err := NormalizeMemoryPath(canonical.MemoryPath)
+		if err != nil || path != canonical.MemoryPath {
+			continue
+		}
+		if !selector.Matches(canonical.MemoryPath) || !matchesMemoryClasses(canonical.Class, input.Classes) || !withinMemoryWindow(canonical.ModifiedAt, input.TimeFrom, input.TimeTo) {
+			continue
+		}
+		items = append(items, canonical)
+		if input.Limit > 0 && len(items) >= input.Limit {
+			break
+		}
+	}
+	return items, nil
+}
+
 func (s *QueryService) GetMemory(ctx context.Context, scope Scope, memoryID string) (MemoryResource, error) {
 	if s.store == nil {
 		return MemoryResource{}, fmt.Errorf("query store is not configured")

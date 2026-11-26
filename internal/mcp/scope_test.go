@@ -11,8 +11,9 @@ import (
 )
 
 type scopeAuthorizerStub struct {
-	grants   map[string]bool
-	readOnly map[string]bool
+	grants     map[string]bool
+	readOnly   map[string]bool
+	disclosure map[string]auth.DisclosureEntitlements
 }
 
 func (s scopeAuthorizerStub) Authenticate(context.Context, string) (auth.Principal, auth.Credential, error) {
@@ -29,6 +30,13 @@ func (s scopeAuthorizerStub) AuthorizeScopeAccess(_ context.Context, principalID
 		return auth.ScopeGrantAccessReadOnly, nil
 	}
 	return auth.ScopeGrantAccessReadWrite, nil
+}
+
+func (s scopeAuthorizerStub) AuthorizeScopeDisclosure(_ context.Context, principalID string, scope memory.Scope) (auth.DisclosureEntitlements, error) {
+	if entitlements, ok := s.disclosure[principalID+"/"+scope.Tenant+"/"+scope.Project+"/"+scope.Namespace]; ok {
+		return entitlements, nil
+	}
+	return auth.DisclosureEntitlements{}, auth.ErrDisclosureDenied
 }
 
 func TestScopeResolverRequiresExactAuthorizedScopeBeforeDispatch(t *testing.T) {

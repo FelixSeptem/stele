@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -47,6 +48,12 @@ type ForgetPreviewStore interface {
 
 type memoryIntentForgetHistoryReader interface {
 	GetMemoryHistory(context.Context, memory.Scope, string) (memory.MemoryHistory, error)
+}
+
+// DisclosableMemoryLister is the optional public projection of the memory query
+// service. Keeping it separate leaves the privileged native listing unchanged.
+type DisclosableMemoryLister interface {
+	ListDisclosableMemories(context.Context, memory.ListMemoriesInput) ([]memory.CanonicalMemory, error)
 }
 
 type ForgetApplyDisposition string
@@ -123,6 +130,7 @@ type requestStateKey struct{}
 
 type whoAmIInput struct {
 	RuntimeBindingID string `json:"runtime_binding_id,omitempty"`
+	ScopeInput
 }
 
 func NewAdapter(options AdapterOptions) *Adapter {
@@ -169,23 +177,32 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 		Name: ToolWhoAmI, Description: "Resolve the authenticated principal and exact access scope.",
 		Annotations: &protocolmcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: boolPtr(false)},
 	}, func(ctx context.Context, req *protocolmcp.CallToolRequest, input whoAmIInput) (*protocolmcp.CallToolResult, WhoAmIResponse, error) {
-		if state.principal.Role != auth.PrincipalRoleAdmin {
-			return nil, WhoAmIResponse{}, mcpError(ErrorScope, "disclosure_denied")
-		}
 		bindingID := strings.TrimSpace(input.RuntimeBindingID)
 		if bindingID == "" {
 			bindingID = state.bindingID
 		}
 		dispatch := DispatchContext{PrincipalID: state.principal.ID, Role: string(state.principal.Role), AccessMode: "unresolved"}
 		activeAvailable := false
-		if bindingID != "" {
-			resolved, err := NewScopeResolver(a.authorizer, a.bindings, a.now).Resolve(ctx, state.principal, nil, bindingID)
-			if err == nil {
-				dispatch = resolved
-				activeAvailable = true
+		requested := input.Tenant != "" || input.Project != "" || input.Namespace != "" || bindingID != ""
+		if requested {
+			resolved, err := a.resolveRequestScope(ctx, state, input.ScopeInput, bindingID)
+			if err != nil {
+				if !isAdmin(state.principal) {
+					return nil, WhoAmIResponse{}, err
+				}
+			} else {
+				dispatch, activeAvailable = resolved, true
 			}
 		}
-		return nil, BuildWhoAmI(dispatch, activeAvailable), nil
+		response := BuildWhoAmI(dispatch, activeAvailable)
+		if activeAvailable {
+			if entitlements, err := a.disclosureEntitlements(ctx, state.principal, dispatch.Scope); err == nil {
+				response.Disclosure = disclosureSummary(entitlements)
+			} else if !isAdmin(state.principal) {
+				return nil, WhoAmIResponse{}, err
+			}
+		}
+		return nil, response, nil
 	})
 	protocolmcp.AddTool(server, &protocolmcp.Tool{
 		Name: ToolSearch, Description: "Search governed memories relevant to a bounded query.",
@@ -198,6 +215,15 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 		if err != nil {
 			return nil, SearchResponse{}, err
 		}
+		public := !isAdmin(state.principal)
+		mode := ""
+		if public {
+			decision, err := a.resolveDisclosure(ctx, state.principal, dispatch.Scope, input.DisclosureProfile, input.ResponseMode)
+			if err != nil {
+				return nil, SearchResponse{}, err
+			}
+			mode = decision.ResponseMode
+		}
 		if a.searcher == nil {
 			return nil, SearchResponse{}, mcpError(ErrorDependency, "search_unavailable")
 		}
@@ -205,11 +231,14 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 		if err != nil {
 			return nil, SearchResponse{}, safeValidationError(err)
 		}
-		result, err := a.searcher.Search(ctx, retrieval.SearchInput{Scope: dispatch.Scope, Query: input.Query, Path: input.Path, PathPrefix: input.PathPrefix, TopK: effectiveResultLimit(input.Limit, a.limits.MaxResults), TemporalConstraint: constraint})
+		result, err := a.searcher.Search(ctx, retrieval.SearchInput{DisclosureRequired: public, Scope: dispatch.Scope, Query: input.Query, Path: input.Path, PathPrefix: input.PathPrefix, TopK: effectiveResultLimit(input.Limit, a.limits.MaxResults), TemporalConstraint: constraint})
 		if err != nil {
 			return nil, SearchResponse{}, mcpError(ErrorDependency, "search_failed")
 		}
 		response := shapeSearchResponse(result)
+		if public {
+			response = shapeDisclosedSearchResponse(result, dispatch.Scope, mode)
+		}
 		if limit := effectiveResultLimit(input.Limit, a.limits.MaxResults); len(response.Hits) > limit {
 			response.Hits = response.Hits[:limit]
 		}
@@ -226,12 +255,24 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 		if err != nil {
 			return nil, ContextResponse{}, err
 		}
+		public := !isAdmin(state.principal)
+		mode := ""
+		if public {
+			decision, err := a.resolveDisclosure(ctx, state.principal, dispatch.Scope, input.DisclosureProfile, input.ResponseMode)
+			if err != nil {
+				return nil, ContextResponse{}, err
+			}
+			mode = decision.ResponseMode
+		}
 		if a.assembler == nil {
 			return nil, ContextResponse{}, mcpError(ErrorDependency, "context_unavailable")
 		}
-		result, err := a.assembler.AssembleContext(ctx, retrieval.AssembleContextInput{Scope: dispatch.Scope, Query: input.Query, Path: input.Path, PathPrefix: input.PathPrefix, Budget: a.limits.MaxResults, CharacterBudget: input.BudgetBytes})
+		result, err := a.assembler.AssembleContext(ctx, retrieval.AssembleContextInput{DisclosureRequired: public, Scope: dispatch.Scope, Query: input.Query, Path: input.Path, PathPrefix: input.PathPrefix, Budget: a.limits.MaxResults, CharacterBudget: input.BudgetBytes})
 		if err != nil {
 			return nil, ContextResponse{}, mcpError(ErrorDependency, "context_failed")
+		}
+		if public {
+			return nil, shapeDisclosedContextResponse(result, dispatch.Scope, mode), nil
 		}
 		return nil, shapeContextResponse(result), nil
 	})
@@ -246,6 +287,15 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 		if err != nil {
 			return nil, BrowseResponse{}, err
 		}
+		public := !isAdmin(state.principal)
+		mode := ""
+		if public {
+			decision, err := a.resolveDisclosure(ctx, state.principal, dispatch.Scope, input.DisclosureProfile, input.ResponseMode)
+			if err != nil {
+				return nil, BrowseResponse{}, err
+			}
+			mode = decision.ResponseMode
+		}
 		if a.memoryQuery == nil {
 			return nil, BrowseResponse{}, mcpError(ErrorDependency, "browse_unavailable")
 		}
@@ -254,7 +304,19 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 			effectiveLimit = a.limits.MaxResults
 		}
 		fetchLimit := input.Offset + effectiveLimit
-		page, err := a.memoryQuery.ListMemories(ctx, memory.ListMemoriesInput{Scope: dispatch.Scope, Path: input.Path, PathPrefix: input.PathPrefix, Limit: fetchLimit})
+		listInput := memory.ListMemoriesInput{Scope: dispatch.Scope, Path: input.Path, PathPrefix: input.PathPrefix, Limit: fetchLimit}
+		if public {
+			lister, ok := a.memoryQuery.(DisclosableMemoryLister)
+			if !ok {
+				return nil, BrowseResponse{}, mcpError(ErrorDependency, "browse_unavailable")
+			}
+			items, err := lister.ListDisclosableMemories(ctx, listInput)
+			if err != nil {
+				return nil, BrowseResponse{}, mcpError(ErrorDependency, "browse_failed")
+			}
+			return nil, shapeDisclosedBrowseResponse(items, dispatch.Scope, input.Offset, effectiveLimit, mode), nil
+		}
+		page, err := a.memoryQuery.ListMemories(ctx, listInput)
 		if err != nil {
 			return nil, BrowseResponse{}, mcpError(ErrorDependency, "browse_failed")
 		}
@@ -266,6 +328,9 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 	}, func(ctx context.Context, req *protocolmcp.CallToolRequest, input RememberRequest) (*protocolmcp.CallToolResult, MutationResponse, error) {
 		if err := ValidateToolRequest(ToolRemember, &input, a.limits); err != nil {
 			return nil, MutationResponse{}, safeValidationError(err)
+		}
+		if !isAdmin(state.principal) {
+			return nil, MutationResponse{}, mcpError(ErrorAuth, "lifecycle_forbidden")
 		}
 		dispatch, err := a.resolveRequestScope(ctx, state, input.ScopeInput, input.RuntimeBindingID)
 		if err != nil {
@@ -344,6 +409,9 @@ func (a *Adapter) serverForRequest(r *http.Request) *protocolmcp.Server {
 		if err := ValidateToolRequest(ToolForgetPreview, &input, a.limits); err != nil {
 			return nil, ForgetPreviewResponse{}, safeValidationError(err)
 		}
+		if !isAdmin(state.principal) {
+			return nil, ForgetPreviewResponse{}, mcpError(ErrorAuth, "lifecycle_forbidden")
+		}
 		dispatch, err := a.resolveRequestScope(ctx, state, input.ScopeInput, input.RuntimeBindingID)
 		if err != nil {
 			return nil, ForgetPreviewResponse{}, err
@@ -406,7 +474,7 @@ func (a *Adapter) applyForgetRequest(ctx context.Context, state requestState, in
 	if state.principal.Status != auth.PrincipalStatusActive || state.principal.Role != auth.PrincipalRoleAdmin {
 		return ForgetApplyResponse{}, mcpError(ErrorAuth, "lifecycle_forbidden")
 	}
-	dispatch, err := a.resolveRequestScope(ctx, state, input.ScopeInput, "")
+	dispatch, err := a.resolveRequestScope(ctx, state, input.ScopeInput, input.RuntimeBindingID)
 	if err != nil {
 		return ForgetApplyResponse{}, err
 	}
@@ -620,11 +688,6 @@ func sameIDs(a, b []string) bool {
 }
 
 func (a *Adapter) resolveRequestScope(ctx context.Context, state requestState, requested ScopeInput, bindingID string) (DispatchContext, error) {
-	// Native MCP projections do not implement the profiled Provider DTO. Deny
-	// public credentials before resolving a binding or looking up any content.
-	if state.principal.Role != auth.PrincipalRoleAdmin {
-		return DispatchContext{}, mcpError(ErrorScope, "disclosure_denied")
-	}
 	if requested.Tenant != "" || requested.Project != "" || requested.Namespace != "" {
 		scope := requested.ToScope()
 		return NewScopeResolver(a.authorizer, a.bindings, a.now).Resolve(ctx, state.principal, &scope, bindingID)
@@ -633,6 +696,45 @@ func (a *Adapter) resolveRequestScope(ctx context.Context, state requestState, r
 		bindingID = state.bindingID
 	}
 	return NewScopeResolver(a.authorizer, a.bindings, a.now).Resolve(ctx, state.principal, nil, bindingID)
+}
+
+func isAdmin(principal auth.Principal) bool {
+	return principal.Role == auth.PrincipalRoleAdmin
+}
+
+func (a *Adapter) disclosureEntitlements(ctx context.Context, principal auth.Principal, scope memory.Scope) (auth.DisclosureEntitlements, error) {
+	authorizer, ok := a.authorizer.(auth.ScopeDisclosureAuthorizer)
+	if !ok {
+		return auth.DisclosureEntitlements{}, mcpError(ErrorDependency, "disclosure_unavailable")
+	}
+	entitlements, err := authorizer.AuthorizeScopeDisclosure(ctx, principal.ID, scope)
+	if err == nil && entitlements.Validate() == nil {
+		return entitlements, nil
+	}
+	if err != nil && !errors.Is(err, auth.ErrDisclosureDenied) {
+		return auth.DisclosureEntitlements{}, mcpError(ErrorDependency, "disclosure_unavailable")
+	}
+	return auth.DisclosureEntitlements{}, mcpError(ErrorScope, "disclosure_denied")
+}
+
+func (a *Adapter) resolveDisclosure(ctx context.Context, principal auth.Principal, scope memory.Scope, profile, mode string) (auth.DisclosureDecision, error) {
+	entitlements, err := a.disclosureEntitlements(ctx, principal, scope)
+	if err != nil {
+		return auth.DisclosureDecision{}, err
+	}
+	decision, err := entitlements.Resolve(profile, mode)
+	if err != nil {
+		return auth.DisclosureDecision{}, mcpError(ErrorScope, "disclosure_denied")
+	}
+	return decision, nil
+}
+
+func disclosureSummary(entitlements auth.DisclosureEntitlements) *DisclosureSummary {
+	return &DisclosureSummary{
+		PolicyVersion:   auth.DisclosurePolicyVersion,
+		AllowedProfiles: append([]string(nil), entitlements.AllowedProfiles...),
+		DefaultProfile:  entitlements.DefaultProfile,
+	}
 }
 
 func boolPtr(value bool) *bool { return &value }

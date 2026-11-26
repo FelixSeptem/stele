@@ -89,12 +89,13 @@ flowchart LR
 | 需求 | 边界 | 归属 |
 | --- | --- | --- |
 | 公共 agent 运行时需要受治理上下文或记忆写入 | Provider | 版本化能力、精确绑定、披露、有界结果 |
-| 管理员需要审阅与生命周期工具 | MCP | 使用管理员授权的可选适配器 |
+| Agent 宿主需要直接以 MCP 读取受治理记忆 | MCP | 披露过滤的只读工具；无需 Provider 客户端 |
+| 管理员需要审阅、写入与生命周期工具 | MCP | 使用管理员授权的可选适配器 |
 | 自定义服务需要特定 HTTP 操作 | 原生 OpenAPI | 端点级契约；调用方保留集成逻辑 |
 | 修改 Stele 内部实现 | Go 包 | 仅维护者可用的包 API 与仓储测试 |
 
-公共运行时使用 [Provider 指南](agent-runtime-memory-provider.md)，管理员工作流使用
-[MCP 指南](integrations/mcp-agent-skill.md)。Provider 拒绝不允许回退到其他集成边界。
+公共运行时使用 [Provider 指南](agent-runtime-memory-provider.md)，Agent 直接只读接入与管理员
+工作流使用 [MCP 指南](integrations/mcp-agent-skill.md)。Provider 拒绝不允许回退到其他集成边界。
 精确的请求与响应行为由 OpenAPI 与版本化 Provider 契约定义，而不是本概览。
 
 ## Stele 不拥有的职责
@@ -198,8 +199,9 @@ PC6 以不可变投影身份与源修订记录运行时上报的证据（迁移 
 有用性日志。活跃反馈查询通过 PostgreSQL 视图重新校验当前授权/生命周期。更正保留审计历史，
 并需要既有的排序/洞察门禁。参见[投影维护](provider-evidence-projections.md)。
 
-公共运行时凭据需要显式的精确作用域披露配置。Provider 上下文默认返回结构化引用；有界内容需要
-content profile 与显式模式。不受支持的 native/MCP 数据路由会在查询前拒绝公共凭据。来源标签
+公共运行时凭据需要显式的精确作用域披露配置。Provider 上下文与 MCP 只读工具默认返回结构化
+引用；有界内容需要 content profile 与显式模式。原生读取、Provider 同步/遗忘与 MCP 写入/
+生命周期路由会在查询前拒绝公共凭据。来源标签
 贯穿治理与历史持久保存；缺失谱系的数据视为不可信/受限。已证实的来源数据不授予任何指令、工具、
 写入或业务状态权限。端点行为、管理、版本化以及升级/回滚见
 [披露/来源指南](context-disclosure-and-source-trust.md)。

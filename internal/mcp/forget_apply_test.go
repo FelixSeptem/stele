@@ -163,3 +163,17 @@ func (s *forgetApplyStoreStub) ReleaseForgetApply(context.Context, ForgetApplyCl
 	s.releases++
 	return nil
 }
+
+func TestForgetApplyResolvesTheRequestBindingWithoutAHeaderBinding(t *testing.T) {
+	adapter, state, lifecycle, _ := newForgetApplyTestAdapter(t, nil, nil)
+	state.bindingID = ""
+	request := validForgetApplyRequest()
+	request.ScopeInput = ScopeInput{}
+	response, err := adapter.applyForgetRequest(context.Background(), state, request)
+	if err != nil {
+		t.Fatalf("applyForgetRequest() error = %v, want request body binding to resolve the scope", err)
+	}
+	if response.PreviewID != "fp_1" || lifecycle.calls != 1 {
+		t.Fatalf("response=%+v lifecycle calls=%d, want the reviewed ID applied through the request binding", response, lifecycle.calls)
+	}
+}

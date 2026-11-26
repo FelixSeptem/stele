@@ -479,9 +479,10 @@ pwsh -NoProfile -File scripts/stele-longitudinal-v3-verify.ps1 -Diagnostic
 受保护请求会针对由 PostgreSQL 支撑的主体进行认证。每个请求必须包含 `X-API-Key`、
 `X-Stele-Tenant`、`X-Stele-Project` 和
 `X-Stele-Namespace`；精确作用域必须已授予该主体。公开
-主体需要显式的精确作用域披露配置，并使用 Provider
-上下文以及安全的事件/意图写入。原生数据读取、历史、生命周期和
-MCP 工具会拒绝公开凭据。管理路由需要 `admin` 角色。参见
+主体需要显式的精确作用域披露配置，可以使用 Provider
+上下文、安全的事件/意图写入，以及披露过滤后的 MCP 只读工具（`who_am_i`、
+`memory_search`、`memory_context`、`memory_browse`）。原生数据读取、历史、生命周期以及
+MCP 写入/生命周期工具会拒绝公开凭据。管理路由需要 `admin` 角色。参见
 [披露/源管理与迁移](context-disclosure-and-source-trust.md)。
 
 首次部署时，配置全部四个引导变量并启动 API：
@@ -2607,16 +2608,17 @@ STELE_MCP_MAX_RESULTS=50
 STELE_MCP_MAX_IDS=100
 ```
 
-MCP 数据工具需要持久管理员凭据；公开运行时
-凭据会被拒绝，包括 `who_am_i`。公开 agent 使用
-[集成指南](agent-runtime-memory-provider.md)中的 Provider 工作流，在被拒绝后
-不能回退到 MCP 或原生读取。管理员工具可以在其有界参数中选择精确的
+MCP 读取工具接受管理员与公共主体；公共读取在每次调用时解析精确作用域与披露
+权益，并在来源查找之前过滤不可披露记录。MCP 写入与生命周期工具需要持久管理员
+凭据，公共凭据会收到 `lifecycle_forbidden`。公开 agent 也可以使用
+[Provider 工作流](agent-runtime-memory-provider.md)，在被拒绝后不能回退到原生读取
+或 MCP 写入。工具可以在其有界参数中选择精确的
 `tenant`/`project`/`namespace` 授权；
 否则它必须提供服务器自有的运行时绑定头
 `X-Stele-Runtime-Binding`。显式作用域始终优先，两条路径都不能
 扩展主体的持久授权。`who_am_i` 只返回角色、访问
-模式、是否为该请求验证了服务器自有的活跃作用域，以及
-已验证精确作用域的不透明摘要；它不声称枚举所有
+模式、可写性、是否为该请求验证了服务器自有的活跃作用域、已配置披露 profile
+以及已验证精确作用域的不透明摘要；它不声称枚举所有
 主体授权。凭据和原始作用域值绝不会返回。
 
 首批工具被有意分开：`who_am_i`、`memory_search`、
