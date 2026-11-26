@@ -363,3 +363,144 @@ process.
 - **THEN** only that process exposes the configured endpoint, and the resulting
   evidence identifies the enabled configuration without exposing the secret or
   internal scope grants
+
+### Requirement: Public principals may use disclosure-filtered MCP read tools
+
+The optional MCP adapter SHALL allow public principals to call `who_am_i`,
+`memory_search`, `memory_context`, and `memory_browse` when the caller supplies
+an operator-provisioned exact `tenant`/`project`/`namespace` or a server-owned
+runtime binding. The adapter MUST resolve current exact-scope disclosure
+entitlements after scope and binding validation and before retrieval, listing, or
+other protected lookup. It MUST NOT accept caller-supplied scope widening, role
+overrides, diagnostics flags, or entitlements.
+
+Public reads SHALL default to `reference_only`. They MAY return bounded content
+only when the current grant permits `memory-content-v1` and the caller explicitly
+requests `disclosure_profile=memory-content-v1` with
+`response_mode=bounded_content`. Public hits MUST be limited to active,
+versioned, normalized-path, disclosable (`low`/`medium`) records and MUST omit
+raw event identifiers, ranking scores, candidate pools, diagnostics, hidden
+counts, external references, and stored content outside bounded mode.
+`memory_browse` MUST use the disclosure-filtered listing rather than the
+privileged native list.
+
+#### Scenario: Public agent reads with references
+
+- **WHEN** a public principal calls `memory_search` or `memory_context` with an
+  authorized exact scope and no explicit mode
+- **THEN** the adapter returns only reference-shaped, disclosable records with
+  canonical ID/version citations and no content, raw event IDs, scores, or hidden
+  counts
+
+#### Scenario: Public agent requests bounded content without entitlement
+
+- **WHEN** a public caller requests `bounded_content` but the current grant does
+  not allow `memory-content-v1`
+- **THEN** the adapter denies or reduces the response without disclosing content
+  or implying that a wider profile exists
+
+#### Scenario: Restricted source is eligible for another principal
+
+- **WHEN** a scoped record exists but is `high`/`restricted`, lacks lineage, is
+  inactive, or has an unnormalized path
+- **THEN** it is absent from the public result without an existence signal or
+  hidden count
+
+#### Scenario: Public browse would otherwise use the native list
+
+- **WHEN** a public principal browses memories for an authorized scope
+- **THEN** the adapter filters lifecycle, source, version, class, and path before
+  paginating and never invokes the privileged listing contract
+
+### Requirement: MCP writes and lifecycle tools require administrator principals
+
+`memory_remember`, `memory_forget`, `memory_forget_preview`, and
+`memory_forget_apply` SHALL require an active administrator principal. A public
+caller MUST receive a bounded `auth`/`lifecycle_forbidden` error before any
+source, preview, or binding lookup. Administrator behavior for these tools MUST
+remain unchanged, including governed intents, preview-bound apply, audit, and
+idempotency.
+
+#### Scenario: Public caller attempts a write
+
+- **WHEN** a public principal invokes `memory_remember`
+- **THEN** the adapter returns `auth`/`lifecycle_forbidden` without recording an
+  intent or reading scoped records
+
+#### Scenario: Public caller attempts forgetting
+
+- **WHEN** a public principal invokes `memory_forget`, `memory_forget_preview`,
+  or `memory_forget_apply`
+- **THEN** the adapter denies before resolving scope or candidates and discloses
+  no memory identity or lifecycle state
+
+#### Scenario: Apply uses the request body binding
+
+- **WHEN** an authorized administrator supplies `runtime_binding_id` in the
+  `memory_forget_apply` request body without the binding header
+- **THEN** the adapter validates that binding and applies only reviewed, exact
+  scope memory IDs
+
+### Requirement: Public browse eligibility uses persisted disclosure metadata
+
+`memory_browse` for a public principal SHALL evaluate eligibility from the
+persisted source snapshot, lifecycle state, version, class, and normalized path
+inside the storage query that produces the page. It MUST NOT return an empty or
+truncated page when disclosable records exist because a read path omitted source
+columns. Eligibility MUST be filtered before offset/limit pagination with a
+deterministic order, and the adapter MUST re-validate each projected item before
+shaping. Non-disclosable records, including restricted, inactive, unversioned,
+or unnormalized-path rows, MUST be absent without identities, counts, or
+ordering gaps that reveal them.
+
+#### Scenario: Disclosable records exist
+
+- **WHEN** a public principal browses an authorized scope containing active,
+  versioned, disclosable records with normalized paths
+- **THEN** the page is populated from persisted metadata and returns only those
+  records with stable paging
+
+#### Scenario: Page would otherwise be empty
+
+- **WHEN** the underlying listing previously returned rows without source
+  columns and shaping discarded them
+- **THEN** the persistence-backed listing still returns the disclosable page and
+  does not report an empty result
+
+#### Scenario: Restricted record shares the page window
+
+- **WHEN** restricted or inactive records fall inside the requested offset or
+  limit range
+- **THEN** they are filtered before pagination and do not reduce, shift, or leak
+  the visible result set
+
+### Requirement: Configured MCP path cannot shadow protected routes
+
+The service SHALL reject an MCP path that is the root path, empty, a
+trailing-slash subtree, contains query, fragment, or control characters, or
+collides with a registered native route. The adapter MUST be registered after
+native routes, and the runtime MUST verify the exact configured path does not
+already resolve to another handler before exposing the adapter. On collision the
+runtime MUST fail closed for MCP with a bounded configuration error while
+leaving native routes and OpenAPI behavior intact. A public MCP request gate MUST
+compare the exact configured path so a subtree cannot bypass the native
+principal middleware.
+
+#### Scenario: MCP path targets a native route
+
+- **WHEN** the configured MCP path equals an existing native route path
+- **THEN** the adapter is not registered for that path, native behavior is
+  preserved, and a bounded configuration error is logged
+
+#### Scenario: MCP path is root or a subtree
+
+- **WHEN** the configured path is `/` or ends with `/`
+- **THEN** startup fails or MCP fails closed without intercepting unrelated
+  requests
+
+#### Scenario: Valid dedicated MCP path
+
+- **WHEN** the configured path is a dedicated exact path such as `/mcp` or
+  `/v1/mcp`
+- **THEN** the adapter is registered once and public requests to that exact path
+  still reach its own credential and disclosure checks

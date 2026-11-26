@@ -1,6 +1,6 @@
 # Archive Index
 
-Updated: 2026-11-11 21:44:10
+Updated: 2026-11-26 21:58:53
 
 - 001 -> bootstrap-foundation-and-event-ingestion
 - 002 -> governance-pipeline-and-memory-consolidation
@@ -85,3 +85,7 @@ Updated: 2026-11-11 21:44:10
 - 081 -> task-appropriate-representation-evaluation
 - 082 -> evidence-gated-resident-context-evaluation
 - 083 -> locked-longitudinal-memory-evaluation
+- 084 -> public-agent-mcp-read-access
+- 085 -> fix-disclosure-source-read-paths
+- 086 -> harden-delivery-and-runtime-boundaries
+- 087 -> repository-hygiene-and-lint-baseline
