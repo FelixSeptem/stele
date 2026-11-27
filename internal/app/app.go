@@ -1458,7 +1458,8 @@ func buildSchedulerRuntime(ctx context.Context, cfg config.Config, deps schedule
 			Now:        now,
 			Observer:   deps.observer,
 		},
-		Now: now,
+		Feedback: repo,
+		Now:      now,
 	}
 
 	summaryInterval := firstPositiveDuration(cfg.Jobs.SummaryCompactionInterval, cfg.Jobs.MaintenanceInterval, 15*time.Minute)

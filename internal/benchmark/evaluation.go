@@ -1,6 +1,7 @@
 package benchmark
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"time"
@@ -22,6 +23,25 @@ type QueryMetrics struct {
 	RelevantEvidenceCount   int     `json:"relevant_evidence_count"`
 }
 
+// TokenUsage carries per-query provider token counts when the run's telemetry
+// supplies them. A nil value means token telemetry was unavailable for the
+// query and must not be reported as zero cost.
+type TokenUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+}
+
+func (u TokenUsage) validate() error {
+	if u.TotalTokens < u.PromptTokens+u.CompletionTokens {
+		return fmt.Errorf("total tokens %d must not be smaller than prompt %d plus completion %d", u.TotalTokens, u.PromptTokens, u.CompletionTokens)
+	}
+	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.TotalTokens < 0 {
+		return fmt.Errorf("token counts must not be negative")
+	}
+	return nil
+}
+
 type QueryEvaluation struct {
 	QueryID        string        `json:"query_id"`
 	QueryType      string        `json:"query_type,omitempty"`
@@ -29,22 +49,35 @@ type QueryEvaluation struct {
 	SafetyFailures int           `json:"safety_failures"`
 	Duration       time.Duration `json:"-"`
 	LatencyMS      float64       `json:"latency_ms"`
+	Tokens         *TokenUsage   `json:"tokens,omitempty"`
+}
+
+// TokenCostMetrics aggregates token usage across evaluated queries. Available
+// reports whether any query supplied token telemetry; when false the counts
+// are meaningless and consumers must treat token cost as unavailable rather
+// than zero.
+type TokenCostMetrics struct {
+	Available        bool  `json:"available"`
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+	TotalTokens      int64 `json:"total_tokens"`
 }
 
 type EvaluationMetrics struct {
-	RecallAt1                   float64 `json:"recall_at_1"`
-	RecallAt5                   float64 `json:"recall_at_5"`
-	RecallAt10                  float64 `json:"recall_at_10"`
-	MRR                         float64 `json:"mrr"`
-	NDCGAt5                     float64 `json:"ndcg_at_5"`
-	GroupHitRate                float64 `json:"evidence_group_hit_rate"`
-	MustNotReturnViolations     int     `json:"must_not_return_violations"`
-	SafetyFailures              int     `json:"safety_failures"`
-	P50LatencyMS                float64 `json:"p50_latency_ms"`
-	P95LatencyMS                float64 `json:"p95_latency_ms"`
-	QueryCount                  int     `json:"query_count"`
-	QueriesWithRelevantEvidence int     `json:"queries_with_relevant_evidence"`
-	QueryCoverage               float64 `json:"query_coverage"`
+	RecallAt1                   float64          `json:"recall_at_1"`
+	RecallAt5                   float64          `json:"recall_at_5"`
+	RecallAt10                  float64          `json:"recall_at_10"`
+	MRR                         float64          `json:"mrr"`
+	NDCGAt5                     float64          `json:"ndcg_at_5"`
+	GroupHitRate                float64          `json:"evidence_group_hit_rate"`
+	MustNotReturnViolations     int              `json:"must_not_return_violations"`
+	SafetyFailures              int              `json:"safety_failures"`
+	P50LatencyMS                float64          `json:"p50_latency_ms"`
+	P95LatencyMS                float64          `json:"p95_latency_ms"`
+	QueryCount                  int              `json:"query_count"`
+	QueriesWithRelevantEvidence int              `json:"queries_with_relevant_evidence"`
+	QueryCoverage               float64          `json:"query_coverage"`
+	Tokens                      TokenCostMetrics `json:"tokens"`
 }
 
 type EvaluationReport struct {
@@ -95,7 +128,7 @@ func EvaluateQuery(query BenchmarkQuery, qrels []QREL, candidates []RetrievedEvi
 
 // AggregateEvaluationByQueryType preserves family-specific metrics so generic
 // retrieval results cannot be mistaken for agent-memory quality metrics.
-func AggregateEvaluationByQueryType(items []QueryEvaluation) map[string]EvaluationReport {
+func AggregateEvaluationByQueryType(items []QueryEvaluation) (map[string]EvaluationReport, error) {
 	groups := make(map[string][]QueryEvaluation)
 	for _, item := range items {
 		queryType := item.QueryType
@@ -106,17 +139,21 @@ func AggregateEvaluationByQueryType(items []QueryEvaluation) map[string]Evaluati
 	}
 	result := make(map[string]EvaluationReport, len(groups))
 	for queryType, evaluations := range groups {
-		result[queryType] = AggregateEvaluation(evaluations)
+		report, err := AggregateEvaluation(evaluations)
+		if err != nil {
+			return nil, fmt.Errorf("aggregate query type %s: %w", queryType, err)
+		}
+		result[queryType] = report
 	}
-	return result
+	return result, nil
 }
 
-func AggregateEvaluation(items []QueryEvaluation) EvaluationReport {
+func AggregateEvaluation(items []QueryEvaluation) (EvaluationReport, error) {
 	queries := append([]QueryEvaluation(nil), items...)
 	sort.SliceStable(queries, func(i, j int) bool { return queries[i].QueryID < queries[j].QueryID })
 	report := EvaluationReport{Queries: queries}
 	if len(queries) == 0 {
-		return report
+		return report, nil
 	}
 	latencies := make([]float64, 0, len(queries))
 	for i := range queries {
@@ -137,6 +174,15 @@ func AggregateEvaluation(items []QueryEvaluation) EvaluationReport {
 		if item.Metrics.RelevantEvidenceCount > 0 {
 			report.Metrics.QueriesWithRelevantEvidence++
 		}
+		if item.Tokens != nil {
+			if err := item.Tokens.validate(); err != nil {
+				return EvaluationReport{}, fmt.Errorf("query %s token usage: %w", item.QueryID, err)
+			}
+			report.Metrics.Tokens.Available = true
+			report.Metrics.Tokens.PromptTokens += int64(item.Tokens.PromptTokens)
+			report.Metrics.Tokens.CompletionTokens += int64(item.Tokens.CompletionTokens)
+			report.Metrics.Tokens.TotalTokens += int64(item.Tokens.TotalTokens)
+		}
 	}
 	count := float64(len(queries))
 	report.Metrics.RecallAt1 /= count
@@ -148,7 +194,7 @@ func AggregateEvaluation(items []QueryEvaluation) EvaluationReport {
 	report.Metrics.QueryCoverage = float64(report.Metrics.QueriesWithRelevantEvidence) / count
 	report.Metrics.P50LatencyMS = percentile(latencies, 0.50)
 	report.Metrics.P95LatencyMS = percentile(latencies, 0.95)
-	return report
+	return report, nil
 }
 
 func recallAt(ranks map[string]int, relevant map[string]int, cutoff int) float64 {

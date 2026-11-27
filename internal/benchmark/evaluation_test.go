@@ -50,14 +50,20 @@ func TestEvaluateQueryRejectsMustNotReturnEvidence(t *testing.T) {
 }
 
 func TestAggregateEvaluationUsesDeterministicOrderingAndPercentiles(t *testing.T) {
-	report := AggregateEvaluation([]QueryEvaluation{{QueryID: "q2", Duration: 20 * time.Millisecond, Metrics: QueryMetrics{RecallAt5: 1}}, {QueryID: "q1", Duration: 10 * time.Millisecond, Metrics: QueryMetrics{RecallAt5: 0.5}}})
+	report, err := AggregateEvaluation([]QueryEvaluation{{QueryID: "q2", Duration: 20 * time.Millisecond, Metrics: QueryMetrics{RecallAt5: 1}}, {QueryID: "q1", Duration: 10 * time.Millisecond, Metrics: QueryMetrics{RecallAt5: 0.5}}})
+	if err != nil {
+		t.Fatalf("AggregateEvaluation() error = %v", err)
+	}
 	if report.Queries[0].QueryID != "q1" || report.Metrics.RecallAt5 != 0.75 || report.Metrics.P50LatencyMS != 10 || report.Metrics.P95LatencyMS != 20 {
 		t.Fatalf("unexpected aggregate report: %#v", report)
 	}
 }
 
 func TestAggregateEvaluationReportsQueryCoverage(t *testing.T) {
-	report := AggregateEvaluation([]QueryEvaluation{{QueryID: "q1", Metrics: QueryMetrics{RecallAt5: 1, RelevantEvidenceCount: 1}}, {QueryID: "q2", Metrics: QueryMetrics{}}})
+	report, err := AggregateEvaluation([]QueryEvaluation{{QueryID: "q1", Metrics: QueryMetrics{RecallAt5: 1, RelevantEvidenceCount: 1}}, {QueryID: "q2", Metrics: QueryMetrics{}}})
+	if err != nil {
+		t.Fatalf("AggregateEvaluation() error = %v", err)
+	}
 	if report.Metrics.QueryCount != 2 || report.Metrics.QueriesWithRelevantEvidence != 1 || report.Metrics.QueryCoverage != 0.5 {
 		t.Fatalf("unexpected query coverage: %#v", report.Metrics)
 	}
@@ -66,7 +72,10 @@ func TestAggregateEvaluationReportsQueryCoverage(t *testing.T) {
 func TestAggregateEvaluationByQueryTypeKeepsProfileAndGenericRetrievalSeparate(t *testing.T) {
 	profile := EvaluateQuery(BenchmarkQuery{ID: "profile-1", QueryType: "profile"}, []QREL{{QueryID: "profile-1", EvidenceID: "profile-event", Grade: 2}}, []RetrievedEvidence{{EvidenceID: "profile-event", Rank: 1}}, time.Millisecond)
 	generic := EvaluateQuery(BenchmarkQuery{ID: "generic-1", QueryType: "generic_retrieval"}, []QREL{{QueryID: "generic-1", EvidenceID: "generic-event", Grade: 2}}, []RetrievedEvidence{{EvidenceID: "generic-event", Rank: 1}}, 2*time.Millisecond)
-	byType := AggregateEvaluationByQueryType([]QueryEvaluation{generic, profile})
+	byType, err := AggregateEvaluationByQueryType([]QueryEvaluation{generic, profile})
+	if err != nil {
+		t.Fatalf("AggregateEvaluationByQueryType() error = %v", err)
+	}
 	if len(byType) != 2 {
 		t.Fatalf("query types were merged: %#v", byType)
 	}
@@ -79,8 +88,14 @@ func TestAggregateEvaluationByQueryTypeKeepsProfileAndGenericRetrievalSeparate(t
 }
 
 func TestAggregateEvaluationOrdersQueriesDeterministically(t *testing.T) {
-	first := AggregateEvaluation([]QueryEvaluation{{QueryID: "q2"}, {QueryID: "q1"}})
-	second := AggregateEvaluation([]QueryEvaluation{{QueryID: "q1"}, {QueryID: "q2"}})
+	first, err := AggregateEvaluation([]QueryEvaluation{{QueryID: "q2"}, {QueryID: "q1"}})
+	if err != nil {
+		t.Fatalf("AggregateEvaluation() error = %v", err)
+	}
+	second, err := AggregateEvaluation([]QueryEvaluation{{QueryID: "q1"}, {QueryID: "q2"}})
+	if err != nil {
+		t.Fatalf("AggregateEvaluation() error = %v", err)
+	}
 	if len(first.Queries) != 2 || first.Queries[0].QueryID != "q1" || first.Queries[1].QueryID != "q2" {
 		t.Fatalf("queries were not sorted by stable id: %#v", first.Queries)
 	}

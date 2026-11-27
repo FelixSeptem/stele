@@ -6,10 +6,86 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/FelixSeptem/stele/internal/governance"
 	"github.com/FelixSeptem/stele/internal/memory"
 	"github.com/jackc/pgx/v5"
 )
+
+// ReviewEvidence implements governance.FeedbackReviewSource: it returns the
+// bounded feedback-grounded retention review aggregate for one canonical
+// memory: the count of active, in-window, in-scope negative feedback records
+// targeting the memory as subject, and the most recent active succeeded task
+// evaluation that links the memory as evidence. Superseded and foreign
+// evidence is excluded.
+func (r *Repository) ReviewEvidence(ctx context.Context, scope memory.Scope, memoryID string, window time.Duration, now time.Time) (governance.FeedbackReviewEvidence, error) {
+	if scope.Validate() != nil {
+		return governance.FeedbackReviewEvidence{}, fmt.Errorf("invalid scope for retention review evidence")
+	}
+	if strings.TrimSpace(memoryID) == "" {
+		return governance.FeedbackReviewEvidence{}, fmt.Errorf("memory id is required for retention review evidence")
+	}
+	if window <= 0 {
+		return governance.FeedbackReviewEvidence{}, fmt.Errorf("review window must be positive")
+	}
+	if now.IsZero() {
+		return governance.FeedbackReviewEvidence{}, fmt.Errorf("now is required")
+	}
+
+	evidence := governance.FeedbackReviewEvidence{
+		MemoryID: memoryID,
+		Scope:    scope,
+	}
+
+	const negativeQuery = `
+SELECT COUNT(*)::int
+FROM eligible_usefulness_feedback uf
+JOIN usefulness_feedback_subjects ufs
+	ON ufs.feedback_id = uf.id
+	AND ufs.tenant = uf.tenant
+	AND ufs.project = uf.project
+	AND ufs.namespace = uf.namespace
+WHERE uf.tenant = $1
+	AND uf.project = $2
+	AND uf.namespace = $3
+	AND ufs.subject_kind = 'memory'
+	AND COALESCE(ufs.subject_id, '') = $4
+	AND uf.feedback_type IN ('irrelevant', 'noisy', 'stale')
+	AND uf.created_at >= $5
+`
+	if err := r.db.QueryRow(ctx, negativeQuery, scope.Tenant, scope.Project, scope.Namespace, memoryID, now.Add(-window)).Scan(&evidence.NegativeCount); err != nil {
+		return governance.FeedbackReviewEvidence{}, fmt.Errorf("count negative feedback for retention review: %w", err)
+	}
+
+	const taskSuccessQuery = `
+SELECT MAX(te.created_at)
+FROM task_evaluations te
+JOIN task_evidence_links tel
+	ON tel.task_evaluation_id = te.id
+	AND tel.tenant = te.tenant
+	AND tel.project = te.project
+	AND tel.namespace = te.namespace
+WHERE te.tenant = $1
+	AND te.project = $2
+	AND te.namespace = $3
+	AND te.superseded_at IS NULL
+	AND te.correction_state = 'active'
+	AND te.verdict = 'succeeded'
+	AND tel.evidence_kind = 'memory'
+	AND COALESCE(tel.evidence_id, '') = $4
+	AND te.created_at >= $5
+`
+	var lastTaskSuccess sql.NullTime
+	if err := r.db.QueryRow(ctx, taskSuccessQuery, scope.Tenant, scope.Project, scope.Namespace, memoryID, now.Add(-window)).Scan(&lastTaskSuccess); err != nil {
+		return governance.FeedbackReviewEvidence{}, fmt.Errorf("read last task success for retention review: %w", err)
+	}
+	if lastTaskSuccess.Valid {
+		evidence.LastTaskSuccessAt = lastTaskSuccess.Time.UTC()
+	}
+
+	return evidence, nil
+}
 
 func (r *Repository) CreateUsefulnessFeedback(ctx context.Context, feedback memory.UsefulnessFeedback) (memory.UsefulnessFeedback, error) {
 	if err := feedback.Validate(); err != nil {

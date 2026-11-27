@@ -116,7 +116,11 @@ func EvaluateSpecializedCases(cases []SpecializedCase, ranked map[string][]Retri
 				report.EvidenceGroupCompleteness /= count
 			}
 		}
-		report.Evaluation = AggregateEvaluation(report.Evaluation.Queries)
+		aggregated, err := AggregateEvaluation(report.Evaluation.Queries)
+		if err != nil {
+			return nil, err
+		}
+		report.Evaluation = aggregated
 		result[key] = report
 	}
 	return result, nil
