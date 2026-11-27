@@ -260,3 +260,86 @@ func usefulnessFeedbackSubjectRows() *pgxmock.Rows {
 		"feedback_id", "tenant", "project", "namespace", "subject_kind", "subject_id", "expected_recall_kind", "expected_recall_id", "opaque_token",
 	})
 }
+
+func TestRepositoryRetentionFeedbackReviewEvidence(t *testing.T) {
+	scope := memory.Scope{Tenant: "tenant-a", Project: "project-a", Namespace: "namespace-a"}
+	now := time.Date(2026, 7, 11, 10, 30, 0, 0, time.UTC)
+	window := 7 * 24 * time.Hour
+
+	t.Run("aggregates negative count and task success", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatalf("pgxmock.NewPool() error = %v", err)
+		}
+		defer mock.Close()
+
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\)::int\\s+FROM eligible_usefulness_feedback uf").
+			WithArgs(scope.Tenant, scope.Project, scope.Namespace, "mem_1", now.Add(-window)).
+			WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(3))
+		taskSuccess := now.Add(-2 * time.Hour)
+		mock.ExpectQuery("SELECT MAX\\(te.created_at\\)").
+			WithArgs(scope.Tenant, scope.Project, scope.Namespace, "mem_1", now.Add(-window)).
+			WillReturnRows(pgxmock.NewRows([]string{"max"}).AddRow(taskSuccess))
+
+		repo := NewRepository(mock)
+		evidence, err := repo.ReviewEvidence(context.Background(), scope, "mem_1", window, now)
+		if err != nil {
+			t.Fatalf("RetentionFeedbackReviewEvidence() error = %v", err)
+		}
+		if evidence.MemoryID != "mem_1" || evidence.Scope != scope {
+			t.Fatalf("evidence identity = %+v, want memory mem_1 in scope %+v", evidence, scope)
+		}
+		if evidence.NegativeCount != 3 {
+			t.Fatalf("NegativeCount = %d, want 3", evidence.NegativeCount)
+		}
+		if evidence.LastTaskSuccessAt.IsZero() || !evidence.LastTaskSuccessAt.Equal(taskSuccess.UTC()) {
+			t.Fatalf("LastTaskSuccessAt = %v, want %v", evidence.LastTaskSuccessAt, taskSuccess.UTC())
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("ExpectationsWereMet() error = %v", err)
+		}
+	})
+
+	t.Run("absent task success scans as zero time", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		if err != nil {
+			t.Fatalf("pgxmock.NewPool() error = %v", err)
+		}
+		defer mock.Close()
+
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\)::int").
+			WithArgs(scope.Tenant, scope.Project, scope.Namespace, "mem_1", now.Add(-window)).
+			WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery("SELECT MAX\\(te.created_at\\)").
+			WithArgs(scope.Tenant, scope.Project, scope.Namespace, "mem_1", now.Add(-window)).
+			WillReturnRows(pgxmock.NewRows([]string{"max"}).AddRow(nil))
+
+		repo := NewRepository(mock)
+		evidence, err := repo.ReviewEvidence(context.Background(), scope, "mem_1", window, now)
+		if err != nil {
+			t.Fatalf("RetentionFeedbackReviewEvidence() error = %v", err)
+		}
+		if evidence.NegativeCount != 0 {
+			t.Fatalf("NegativeCount = %d, want 0", evidence.NegativeCount)
+		}
+		if !evidence.LastTaskSuccessAt.IsZero() {
+			t.Fatalf("LastTaskSuccessAt = %v, want zero time", evidence.LastTaskSuccessAt)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("ExpectationsWereMet() error = %v", err)
+		}
+	})
+
+	t.Run("rejects invalid inputs", func(t *testing.T) {
+		repo := NewRepository(nil)
+		if _, err := repo.ReviewEvidence(context.Background(), memory.Scope{Tenant: "tenant-a"}, "mem_1", window, now); err == nil {
+			t.Fatal("error = nil, want error for invalid scope")
+		}
+		if _, err := repo.ReviewEvidence(context.Background(), scope, "", window, now); err == nil {
+			t.Fatal("error = nil, want error for missing memory id")
+		}
+		if _, err := repo.ReviewEvidence(context.Background(), scope, "mem_1", 0, now); err == nil {
+			t.Fatal("error = nil, want error for zero window")
+		}
+	})
+}

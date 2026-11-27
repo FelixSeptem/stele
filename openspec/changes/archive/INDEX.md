@@ -1,6 +1,6 @@
 # Archive Index
 
-Updated: 2026-11-26 21:58:53
+Updated: 2026-11-27 10:38:12
 
 - 001 -> bootstrap-foundation-and-event-ingestion
 - 002 -> governance-pipeline-and-memory-consolidation
@@ -89,3 +89,4 @@ Updated: 2026-11-26 21:58:53
 - 085 -> fix-disclosure-source-read-paths
 - 086 -> harden-delivery-and-runtime-boundaries
 - 087 -> repository-hygiene-and-lint-baseline
+- 088 -> feedback-grounded-retention-and-cost-reporting

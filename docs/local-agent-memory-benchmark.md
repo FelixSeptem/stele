@@ -49,7 +49,7 @@ go run ./cmd/stele benchmark list
 go run ./cmd/stele benchmark run-smoke
 ```
 
-`run-smoke` 将 JSON 报告写入本地缓存。它记录数据集版本与校验和、模式、离线状态、查询指标、延迟与安全失败。夹具的候选生成器有意保持确定性；它验证适配器、缓存、qrels、报告与安全契约，而不是真实检索质量。
+`run-smoke` 将 JSON 报告写入本地缓存。它记录数据集版本与校验和、模式、离线状态、查询指标、延迟与安全失败。当运行遥测提供 token 用量时，报告还会按策略对齐聚合 prompt/completion/total token 成本；遥测缺失时该字段标记为不可用而不是零成本。夹具的候选生成器有意保持确定性；它验证适配器、缓存、qrels、报告与安全契约，而不是真实检索质量。
 
 ## 嵌入配置
 

@@ -26,7 +26,8 @@ fixture 身份由作用域内唯一键保护。
 - `internal/memory`：记忆类别、规范版本、意图、会话、生命周期输入、校验与服务级契约。
 - `internal/jobs`：受治理记忆意图的 River worker 适配器；它只携带意图 ID，并把事务
   所有权保留在 PostgreSQL 仓储边界内。其他派生工作种类仍留在既有 worker 上。
-- `internal/policy`：遗忘与保留策略决策。
+- `internal/policy`：遗忘与保留策略决策，包括默认关闭的反馈驱动保留评审（负向反馈阈值、
+  评审窗口、保留类最小年龄与任务成功延迟上限）。
 - `internal/governance`：原始事件治理、声明、恢复与审计。
 
 存储方法必须应用精确的 `tenant/project/namespace` 谓词，并返回安全的未找到或拒绝结果，

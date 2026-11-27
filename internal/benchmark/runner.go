@@ -67,7 +67,10 @@ func RunLoCoMoSmoke(cache Cache, scope memory.Scope) (SmokeRunResult, error) {
 		}
 		evaluations = append(evaluations, EvaluateQuery(query, corpus.QRELs, candidates, time.Millisecond))
 	}
-	report := AggregateEvaluation(evaluations)
+	report, err := AggregateEvaluation(evaluations)
+	if err != nil {
+		return SmokeRunResult{}, err
+	}
 	reportPath, err := writeSmokeReport(cache, manifest, report)
 	if err != nil {
 		return SmokeRunResult{}, err
