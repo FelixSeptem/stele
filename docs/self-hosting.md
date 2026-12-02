@@ -1018,7 +1018,7 @@ curl -X POST http://localhost:8080/v1/admin/assurance/health-evaluations \
   -d '{"capacity_load_proof":{"status":"healthy","severity":"info","reason":"capacity_within_thresholds","evidence":{"backlog_depth":0,"worker_latency_ms":120}},"backup_restore_proof":{"status":"healthy","severity":"info","reason":"backup_restore_fresh","evidence":{"marker":"restore-check-2026-07-13"}}}'
 ```
 
-2. 定义外部 agent 集成证据契约。一致性配置文件声明外部 agent 应留下哪些 Stele 证据；Stele 不执行该 agent、不调用模型、不构建提示，也不生成最终答案。
+2. 定义外部 agent 集成证据契约。一致性配置文件声明外部 agent 应留下哪些 Stele 证据；Stele 不执行该 agent、不代理其模型调用、不构建提示，也不生成最终答案。
 
 ```bash
 curl -X POST http://localhost:8080/v1/admin/assurance/conformance-profiles \
@@ -1454,7 +1454,7 @@ curl -X POST http://localhost:8080/v1/admin/memory-quality/repair-plans/<repair-
 [PC6 投影操作](provider-evidence-projections.md)；原生会话
 和反馈管理不会授予公开凭据更宽的访问权限。
 
-当 Stele 与外部 agent 运行时集成，且你需要从召回记忆到质量修复闭合产品反馈循环时，请使用此闭环。Stele 仍仅是记忆服务：它不调用模型、不构建提示、不运行外部 agent，也不生成最终答案。
+当 Stele 与外部 agent 运行时集成，且你需要从召回记忆到质量修复闭合产品反馈循环时，请使用此闭环。Stele 仍仅是记忆服务：它不代理外部 agent 的模型调用、不构建提示、不运行外部 agent，也不生成最终答案。可选、默认关闭的嵌入、重排与推理适配器只产生受治理的派生证据或候选。
 
 1. 在外部 agent 轮次之前创建作用域记忆会话：
 
@@ -1663,7 +1663,7 @@ curl 'http://localhost:8080/v1/admin/task-evaluations/summary?evidence_target_ki
 - 决定何时调用会话、结果、验证、任务评估、反馈和排序发布（rollout）路由的外部 agent 运行时集成。
 - 通用自托管 webhook 适配器之外的托管故障管理和厂商专用告警集成。
 - 高级评分校准，包括自适应权重、流量切分、长期记忆有用性评分以及超出此处所实现的保守有界信号的离线评估测试装置。
-- 最终用户的提示编排和模型调用，它们仍留在 Stele 的服务边界之外。
+- 最终用户的提示编排与主模型调用，它们仍留在 Stele 的服务边界之外。
 
 ### 保障功能的剩余产品缺口
 
@@ -1674,7 +1674,7 @@ curl 'http://localhost:8080/v1/admin/task-evaluations/summary?evidence_target_ki
 - 面向 Slack、PagerDuty、邮件提供商、工单系统或托管故障管理产品的厂商专用告警集成。
 - 托管故障管理工作流，例如升级策略、值班表、寻呼、确认归属和事后复盘工具。
 - 自适应评分校准，包括在线学习、流量切分、长期记忆有用性评分和离线评估测试装置。
-- 模型调用、提示编排和最终答案生成，它们仍留在 Stele 的服务边界之外。
+- 面向最终答案的模型调用、提示编排和最终答案生成，它们仍留在 Stele 的服务边界之外。
 
 ## 记忆管理界面
 
@@ -2304,7 +2304,7 @@ curl -X POST http://localhost:8080/v1/admin/workflows/evidence-links/<evidence-l
 
 仅当需要 scheduler 驱动的过期诊断和高容量工作流历史清理时，才设置 `STELE_WORKFLOW_MAINTENANCE_ENABLED=true`。它默认禁用。`STELE_WORKFLOW_DIAGNOSTIC_INTERVAL`、`STELE_WORKFLOW_STALE_RUN_WINDOW`、`STELE_WORKFLOW_DIAGNOSTIC_SCAN_LIMIT`、`STELE_WORKFLOW_NEXT_ACTION_REFRESH_LIMIT` 和 `STELE_WORKFLOW_HISTORY_RETENTION` 约束该维护路径。监控 `stele_workflow_lifecycle_total` 以获取模板/运行/步骤/证据/诊断/后续动作/清理类别。
 
-Stele 不提供 SDK/UI 界面、外部 agent 执行、模型调用、提示编排、工具编排或最终答案生成。这些仍属于外部集成；Stele 仅拥有作用域内的记忆和证据记录。
+Stele 不提供 SDK/UI 界面、外部 agent 执行、面向最终答案的模型调用、提示编排、工具编排或最终答案生成。这些仍属于外部集成；Stele 仅拥有作用域内的记忆和证据记录。可选、默认关闭的嵌入、重排与推理适配器只产生受治理的派生证据或候选。
 
 ## 运维说明
 

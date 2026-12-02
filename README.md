@@ -1,7 +1,9 @@
 # Stele
 
 Stele 是基于 Go、可自托管的 agent 记忆服务。它为外部 agent 运行时提供受治理的持久记忆、
-精确作用域检索、有界上下文与运维证据，同时不拥有 agent、模型调用、prompt、SDK 或用户界面。
+精确作用域检索、有界上下文与运维证据，同时不拥有 agent 循环、prompt、SDK 或用户界面。
+嵌入、重排与推理是可选、默认关闭、由运维方提供的有界模型适配器；它们只产生受治理的派生
+证据或候选，不构成第二套权威，也不是默认运行时依赖。
 
 PostgreSQL 是唯一的记录系统。pgvector 支持语义检索，PostgreSQL 全文检索支持词法检索，
 记忆保持版本化、可归属、受生命周期治理，并按租户、项目与命名空间隔离。
@@ -10,11 +12,14 @@ PostgreSQL 是唯一的记录系统。pgvector 支持语义检索，PostgreSQL �
 
 - 受治理的事件摄取与记忆意图。
 - 规范记忆版本、来源、生命周期与遗忘控制。
+- 双时态事实有效性：区分记录时间与有效时间，历史读取通过显式 `as_of` 与区间选择。
 - 词法、语义、混合以及面向上下文的检索，并附带引用。
+- 反馈驱动的保留评审：把持续的有用性反馈与任务成功证据接入生命周期，默认关闭且仅追加。
+- 受治理洞察：矛盾、目标、自主推理与经验洞察只在显式策略授权下进入上下文。
 - 三种可部署的运行时模式：API、worker 与 scheduler。
 - 可选的、基于 OpenAPI 的 Provider 与 MCP 适配器。
 - 基于 PostgreSQL 的运维历史、一致性、保障与恢复证据。
-- 仅离线/仅影子的检索表示比较，保留源检索且不能改变普通检索。
+- 仅离线/仅影子的检索表示比较与纵向任务评测，保留源检索且不能改变普通检索。
 
 ## 架构一览
 
@@ -66,7 +71,29 @@ curl http://localhost:8080/ready
 
 ## 文档
 
-从[文档门户](docs/README.md)开始。它提供了理解、运行、集成与维护 Stele 的推荐路径。
+从[文档门户](docs/README.md)开始，它提供了理解、运行、集成、评估与维护 Stele 的推荐路径。
+
+- **理解：** [架构](docs/architecture.md)、[关键组件](docs/components.md)、
+  [最佳实践](docs/best-practices.md)、
+  [披露与来源信任](docs/context-disclosure-and-source-trust.md) 与
+  [双时态事实有效性](docs/bi-temporal-fact-validity.md)。
+- **运行：** [入门指南](docs/getting-started.md) 与[自托管](docs/self-hosting.md)；
+  调度与迁移细节见[调度运行历史](docs/scheduler-run-history.md) 与
+  [迁移实现说明](docs/migration-implementation-notes.md)。
+- **集成：** [Provider](docs/agent-runtime-memory-provider.md)、
+  [持久引用](docs/provider-durable-references.md)、
+  [证据投影](docs/provider-evidence-projections.md)、
+  [MCP](docs/integrations/mcp-agent-skill.md)、
+  [记忆仓库导入](docs/integrations/memory-repository-import.md)，以及
+  [OpenAPI 源](openapi/spec.go)。
+- **评估与基准：** [本地 agent 记忆基准](docs/local-agent-memory-benchmark.md)、
+  [检索质量基线](docs/retrieval-quality-baseline.md)、
+  [检索发布门禁](docs/retrieval-release-gate.md)、
+  [检索表示实验](docs/retrieval-progressive-context-experiments.md) 与
+  [上下文投影评估](docs/context-projections.md)。
+- **扩展与维护：** [Agent Skill](skills/stele-memory/SKILL.md)、
+  [MCP 一致性测试](scripts/stele-mcp-conformance.ps1) 与
+  [OpenSpec 变更](openspec/changes)。
 
 ## 选择集成边界
 
@@ -146,19 +173,6 @@ who_am_i -> memory_context or memory_search -> answer with citations
 | `memory_forget_preview` | 审阅语义遗忘候选 | 拒绝 | 只读、幂等 |
 | `memory_forget_apply` | 应用已审阅的候选 ID | 拒绝 | 破坏性、幂等 |
 | `memory_forget` | 对一条已知记忆 ID 执行操作 | 拒绝 | 破坏性、幂等 |
-
-## 文档路径
-
-- **理解：** [架构](docs/architecture.md)、[关键组件](docs/components.md) 与
-  [最佳实践](docs/best-practices.md)。
-- **运行：** [入门指南](docs/getting-started.md) 与[自托管](docs/self-hosting.md)。
-- **集成：** [Provider](docs/agent-runtime-memory-provider.md)、
-  [MCP](docs/integrations/mcp-agent-skill.md)、
-  [记忆仓库导入](docs/integrations/memory-repository-import.md)，以及
-  [OpenAPI 源](openapi/spec.go)。
-- **扩展与维护：** [Agent Skill](skills/stele-memory/SKILL.md)、
-  [MCP 一致性测试](scripts/stele-mcp-conformance.ps1) 与
-  [OpenSpec 变更](openspec/changes)。
 
 ## 运维原则
 
